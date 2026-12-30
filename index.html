@@ -62,6 +62,7 @@ button,label.f{border:0;background-color:transparent;min-height:44px;cursor:poin
 .el{display:block;font-weight:600;margin-top:8px}.er{display:grid;grid-template-columns:44px 1fr 44px;gap:8px;align-items:center}.er button{height:44px;border-radius:10px;background:#e2f1f9;font-size:22px;padding:0}.er input{width:100%;height:44px;accent-color:var(--red)}
 .rb{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.rb button{background:#e2f1f9;border-radius:10px;font-size:13px;padding:0}
 #lock{position:fixed;inset:0;background:#000;color:#cfd8df;z-index:8;display:grid;place-content:center;justify-items:center;text-align:center;gap:8px;touch-action:none;padding:24px}#lock b{font:52px/1 Titan,Fig,sans-serif}#lock p{margin:40px 0 0;font-size:15px;color:#93a1ad}#lock.h p{color:#fff}
+#offb{position:fixed;left:12px;right:72px;top:calc(70px + var(--t));background:#fff;border-radius:14px;box-shadow:0 2px 10px #12263a40;display:flex;align-items:center;gap:6px;padding:8px 4px 8px 12px;font-size:14px;font-weight:600;line-height:1.3;z-index:3}#offb span{flex:1}#offb button{width:44px;height:44px;font-size:22px;padding:0}
 #undo{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;font-size:14px;font-weight:600}#undo span{flex:1;overflow-wrap:anywhere}#undo button{white-space:nowrap}
 #mebox{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;font-size:14px;font-weight:600}#mebox span{flex:1}
 textarea{width:100%;border:2px solid #c4d3de;border-radius:12px;padding:8px;font:16px Fig,sans-serif;margin-bottom:8px;-webkit-user-select:text;user-select:text}
@@ -88,6 +89,7 @@ textarea{width:100%;border:2px solid #c4d3de;border-radius:12px;padding:8px;font
 <button id="bme" hidden aria-pressed="false" aria-label="Ma position"><svg viewBox="0 0 24 24"><path d="M20.5 3.5L3.5 10.8l7 2.7 2.7 7z"/></svg></button>
 <button id="brec" hidden aria-pressed="false" aria-label="Mes runs"><i></i></button>
 <div id="lock" hidden><b id="ltime"></b><span id="lstat"></span><p>Maintiens 2 secondes pour déverrouiller</p></div>
+<div id="offb" hidden><span id="offt" role="status"></span><button id="offx" aria-label="Fermer">×</button></div>
 <div id="ui">
  <div id="undo" hidden><span id="umsg" role="status"></span><button id="ugo" class="go">Revenir en arrière</button></div>
  <div id="mebox" hidden><span id="mmsg" role="status"></span><button id="mhere" class="go">Marquer ici</button></div>

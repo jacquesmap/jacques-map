@@ -7,6 +7,8 @@ import {LineMaterial} from './lib/LineMaterial.js';
 const $=i=>document.getElementById(i);
 const bar=(p,m)=>{$('bar').firstChild.style.width=p+'%';if(m)$('msg').textContent=m};
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
+// page d'une ancienne version avec ce code-ci : on recharge pour que tout concorde
+if(!$('offb')&&!sessionStorage.jmr){sessionStorage.jmr=1;location.reload()}
 try{await start()}catch(e){console.error(e);bar(0,'La carte 3D ne s’ouvre pas. Recharge la page.')}
 
 async function start(){
@@ -313,7 +315,22 @@ back.line=e=>{if(!trip)return false;const had=trip[e.k];undo=undo.filter(q=>q!==
 back.run=async e=>{const r=await tx('readonly',o=>o.get(e.id));if(!r)return false;delete r.del;if(!await saveRun(r))return false;runs=[...runs.filter(k=>k.id!==r.id),r].sort((x,y)=>y.at-x.at);drawRun(r)};
 
 // ---------- hors ligne ----------
-if(solo&&'serviceWorker'in navigator){const o=$('off');o.hidden=false;const old=navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(old&&!sel&&!rec?.on&&performance.now()<20000)location.reload()});navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(async()=>{const k=await navigator.storage?.persist?.().catch(()=>false);o.textContent='Prête hors ligne : la carte est sur ton téléphone.'+(k?'':' Ouvre-la depuis l’écran d’accueil pour qu’elle y reste.')}).catch(()=>o.textContent='Pas encore prête hors ligne. Rouvre-la avec du réseau.')}
+if(solo){const o=$('off'),pill=$('offb'),saw=m=>{o.hidden=false;o.textContent=m;pill.hidden=!m};let hush=0;
+  const show=(m,k=0)=>{clearTimeout(hush);saw(m);$('offt').textContent=m;if(k)hush=setTimeout(()=>pill.hidden=true,k)};$('offx').onclick=()=>pill.hidden=true;
+  const home=matchMedia('(display-mode:standalone)').matches||navigator.standalone===true,wait=t=>new Promise(r=>setTimeout(r,t)),opt={ignoreSearch:true,ignoreVary:true};
+  // on compte les fichiers vraiment gardés, au lieu de se fier au navigateur, et on va chercher ceux qui manquent
+  const left=async()=>{const L=await(await fetch('fichiers.json')).json(),c=await caches.open(L.v),m=[];for(const f of L.f)if(!await c.match(f,opt))m.push(f);return{L,c,m}};
+  let told=0;const watchSw=()=>{let asked=0;navigator.serviceWorker.addEventListener('controllerchange',()=>asked&&location.reload())
+    // une mise à jour attend que l'app soit bien ouverte et que rien ne soit en cours ; sinon elle s'installe à la prochaine ouverture
+    ;return r=>{const go=w=>{if(w&&navigator.serviceWorker.controller&&!sel&&!rec&&$('runs').hidden&&$('list').hidden&&performance.now()<25000){asked=1;w.postMessage('go')}};go(r.waiting);const f=()=>{const w=r.installing;w?.addEventListener('statechange',()=>w.state==='installed'&&go(w))};f();r.addEventListener('updatefound',f)}},swap=watchSw();
+  const keepOff=async()=>{const reg=()=>navigator.serviceWorker.register('sw.js').catch(()=>navigator.serviceWorker.getRegistration());let r=await reg();
+    for(let n=0,bad=0;n<400;n++){const{L,c,m}=await left();
+      if(!m.length&&r?.active){const k=await navigator.storage?.persist?.().catch(()=>false);const T='Prête hors ligne : la carte est sur ce téléphone.';if(home||k)show(T,told?8000:1);else show(T+' Ajoute-la à l’écran d’accueil, puis ouvre-la une fois de là avec du réseau.',15000);if(!told)pill.hidden=home;swap(r);return}
+      told=1;show(`Je garde la carte pour le hors ligne : ${L.f.length-m.length} sur ${L.f.length}. Laisse l’app ouverte.`);
+      if(!r?.active&&(r?.installing||r?.waiting)){await wait(500);continue}
+      if(m.length){try{const f=m[0],a=await fetch(new Request(f,{cache:'reload'}));if(!a.ok)throw 0;await c.put(f,a);bad=0}catch{if(++bad>5)throw 0;await wait(1500*bad)}}else{r=await reg();await wait(500)}}throw 0};
+  if('serviceWorker'in navigator&&'caches'in self){const again=()=>keepOff().catch(async()=>{show('Pas encore prête hors ligne. Il faut du réseau : laisse l’app ouverte, je réessaie.');await wait(8000);again()});again()}
+  else show('Ici, la carte ne peut pas marcher sans réseau. Ouvre le lien dans Safari, pas dans une autre app ni en navigation privée, puis ajoute-la à l’écran d’accueil.')}
 
 const v=new T.Vector3();
 function frame(now){requestAnimationFrame(frame);if(!$('lock').hidden)return;
