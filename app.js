@@ -112,19 +112,19 @@ function draw(){
 const keep=()=>store.set('jm-pts',mine);
 const push=async p=>{if(!db)return;try{await db.doc('points/'+p.id).set({name:p.name,lat:p.lat,lon:p.lon,at:p.at});p.sent=1;keep()}catch(e){console.warn('sync',e);$('sync').textContent='Points gardés sur ce téléphone. La copie en ligne n’a pas marché.'}};
 // deux touches pour supprimer, pour éviter les accidents
-function arm(d,id,name){let t=0;const rest=()=>{clearTimeout(t);t=0;d.textContent='Supprimer'};rest();d.style.color='#b3221a';if(name)d.setAttribute('aria-label','Supprimer '+name);
-  d.onclick=()=>{if(!t){d.textContent='Sûr ?';t=setTimeout(rest,3000);return}rest();remove(id())};return rest}
+function arm(d,id,name,act=remove){let t=0;const rest=()=>{clearTimeout(t);t=0;d.textContent='Supprimer'};rest();d.style.color='#b3221a';if(name)d.setAttribute('aria-label','Supprimer '+name);
+  d.onclick=()=>{if(!t){d.textContent='Sûr ?';t=setTimeout(rest,3000);return}rest();act(id())};return rest}
 function remove(id){if(base.some(p=>p.id===id)){gone.push(id);store.set('jm-hide',gone);if(sel?.id===id)close();else draw();return}
   mine=mine.filter(p=>p.id!==id);const later=()=>store.set('jm-del',[...store.get('jm-del',[]),id]);if(db)db.doc('points/'+id).delete().catch(later);else later();keep();if(sel?.id===id)close();draw()}
 function open(p){sel=p;const[x,z]=toXZ(p.lat,p.lon),t=terrain(x,z);
   $('iname').textContent=p.name||'Cet endroit';$('icoord').textContent=p.lat.toFixed(5)+', '+p.lon.toFixed(5);
   $('ialt').textContent=Math.round(t.alt).toLocaleString('fr-CA')+' m';$('isl').textContent=Math.round(t.slope)+'°';$('ias').textContent=t.dir;
-  $('save').hidden=!p.id||!!p.k;$('hint').hidden=!!p.id;$('del').hidden=!p.id;calmDel();$('pname').value=p.name||'';$('info').hidden=false;$('list').hidden=$('lays').hidden=true;$('bpts').ariaPressed=$('blay').ariaPressed='false';draw()}
+  $('save').hidden=!p.id||!!p.k;$('hint').hidden=!!p.id;$('del').hidden=!p.id;calmDel();$('pname').value=p.name||'';$('info').hidden=false;$('list').hidden=$('lays').hidden=$('runs').hidden=true;$('bpts').ariaPressed=$('blay').ariaPressed=$('brec').ariaPressed='false';draw()}
 function close(){sel=null;$('info').hidden=true;draw()}
 const calmDel=arm($('del'),()=>sel?.id);$('info').querySelector('.x').onclick=close;
 $('save').onsubmit=e=>{e.preventDefault();const p=mine.find(q=>q.id===sel?.id);if(!p)return;p.name=$('pname').value.trim()||p.name;p.sent=0;keep();push(p);$('pname').blur();close()};
 function add(lat,lon){const p={id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:'Spot '+(mine.length+1),lat,lon,at:Date.now()};mine.push(p);if(!lay.pts)$('lpts').click();if(!keep())$('sync').textContent='Ce téléphone refuse de garder les points.';push(p);open({...p});$('pname').select()}
-const panel=n=>{for(const[q,b]of[['list','bpts'],['lays','blay']]){const o=q===n&&$(q).hidden;$(q).hidden=!o;$(b).ariaPressed=String(o)}if(sel){sel=null;draw()}$('info').hidden=true};
+const panel=n=>{for(const[q,b]of[['list','bpts'],['lays','blay'],['runs','brec']]){const o=q===n&&$(q).hidden;$(q).hidden=!o;$(b).ariaPressed=String(o)}if(sel){sel=null;draw()}$('info').hidden=true};
 $('bpts').onclick=()=>panel('list');$('blay').onclick=()=>panel('lays');$('lays').querySelector('.x').onclick=()=>panel('lays');
 $('list').querySelector('.x').onclick=()=>panel('list');
 
@@ -198,26 +198,70 @@ const DECL=14.7; // déclinaison magnétique à Boulder, début 2027 (WMM2025), 
 let me=null,head=null,watch=null,follow=false,said=0;const mk=$('me'),ghost=new T.Vector3();
 const say=(m,k=0)=>{$('mmsg').textContent=m;$('mebox').hidden=!m;clearTimeout(said);if(m&&k)said=setTimeout(()=>$('mebox').hidden=true,k)};
 const goMe=()=>{if(me)fly(me.x,me.z)};
-function onPos(p){const{latitude:la,longitude:lo,accuracy:ac}=p.coords,[x,z]=toXZ(la,lo),first=!me;
+function onPos(p){recPos(p);const{latitude:la,longitude:lo,accuracy:ac}=p.coords,[x,z]=toXZ(la,lo),first=!me;
   if(!inside(x,z)){me=null;mk.hidden=true;say('Tu es à l’extérieur du secteur Boulder. Ta flèche apparaîtra en arrivant.',7000);dirty=true;return}
   me={x,z,la,lo,ac,v:new T.Vector3(x,hAt(x,z)+3,z)};mk.hidden=false;const t=terrain(x,z);
   if(first||follow){goMe();follow=false}say(`Altitude ${Math.round(t.alt).toLocaleString('fr-CA')} m, position à ${Math.round(ac)} m près`);dirty=true}
 const onErr=e=>{say(e.code===1?'La position est refusée. Active-la dans Réglages, Confidentialité, Service de localisation, Safari.':'Je cherche encore le GPS. Mets-toi à ciel ouvert.',9000);if(e.code===1){navigator.geolocation.clearWatch(watch);watch=null;$('bme').ariaPressed='false'}};
 const onHead=e=>{let a=e.webkitCompassHeading;if(a==null){if(!e.absolute||e.alpha==null)return;a=360-e.alpha}else if(e.webkitCompassAccuracy<0)return;
   a=(a+DECL+(screen.orientation?.angle??0)+360)%360;if(head!=null){const d=((a-head+540)%360)-180;if(Math.abs(d)<.6)return;a=(head+d*.35+360)%360}head=a;if(me)dirty=true};
+const locate=()=>{if(watch==null){say('Je cherche ta position…');watch=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:1000,timeout:20000});$('bme').ariaPressed='true';return true}};
 if(solo&&navigator.geolocation){$('bme').hidden=false;$('bme').onclick=async()=>{
   const D=self.DeviceOrientationEvent;if(D&&!self.jmHead){let ok=true;if(D.requestPermission)ok=await D.requestPermission().then(r=>r==='granted',()=>false);if(ok){self.jmHead=1;addEventListener('deviceorientation',onHead);addEventListener('deviceorientationabsolute',onHead)}}
-  follow=true;if(watch==null){say('Je cherche ta position…');watch=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:2000,timeout:20000});$('bme').ariaPressed='true'}else if(me){goMe();follow=false}};
+  follow=true;if(!locate()&&me){goMe();follow=false}};
  $('mhere').onclick=()=>{if(me)add(me.la,me.lo);else say('Attends que ta position soit trouvée.',4000)}}
 function drawMe(){if(!me)return;const p=v.copy(me.v).project(cam),x=(p.x+1)/2*innerWidth,y=(1-p.y)/2*innerHeight,off=p.z>1;mk.style.display=off?'none':'';if(off)return;
   mk.style.transform=`translate(${x}px,${y}px)`;$('marr').style.display=head==null?'none':'';mk.style.opacity=hidden(me.v)?.5:1;
   if(head!=null){const r=head*Math.PI/180,L=cam.position.distanceTo(me.v)*.02;ghost.set(me.v.x+Math.sin(r)*L,me.v.y,me.v.z-Math.cos(r)*L).project(cam);$('marr').style.transform=`rotate(${Math.atan2((ghost.x+1)/2*innerWidth-x,-((1-ghost.y)/2*innerHeight-y))}rad)`}}
 
+// ---------- mes runs ----------
+// Gardées sur le téléphone (IndexedDB). Une run = des segments de [lat, lon, altitude GPS, heure en s] ; un trou du GPS ouvre un nouveau segment.
+const idb=solo?new Promise((ok,no)=>{const r=indexedDB.open('jacques-map',1);r.onupgradeneeded=()=>r.result.createObjectStore('runs',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}):null;idb?.catch(()=>{});
+const tx=async(m,f)=>{const d=await idb;return new Promise((ok,no)=>{const t=d.transaction('runs',m),q=f(t.objectStore('runs'));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error)})};
+const saveRun=r=>tx('readwrite',o=>o.put(r)).then(()=>true,()=>{$('rmsg').textContent='Le téléphone refuse d’enregistrer. Libère de l’espace.';return false});
+const PAL=[0xff7a00,0x8a2be2,0x00a878,0xe2362b,0x0097c4,0xc2185b],hex=c=>'#'+c.toString(16).padStart(6,'0');
+let runs=[],rec=null,drawn=0,lockT=0,wake=null;const rl=new Map();
+const n1=v=>v.toFixed(1).replace('.',','),clock=s=>{s=Math.max(0,Math.round(s));const a=Math.floor(s/3600),b=Math.floor(s/60)%60,c=s%60;return(a?a+' h '+String(b).padStart(2,'0'):b+' min '+String(c).padStart(2,'0'))};
+const ground=q=>{const[x,z]=toXZ(q[0],q[1]);return inside(x,z)?hAt(x,z):q[2]};
+function stats(r){let km=0,down=0,up=0,sec=0,gap=0,last=null;for(const g of r.segs){let ref=null;g.forEach((q,i)=>{if(i){km+=dist(g[i-1],q);sec+=q[3]-g[i-1][3]}const a=ground(q);if(a!=null){if(ref==null)ref=a;else if(a-ref>6){up+=a-ref;ref=a}else if(ref-a>6){down+=ref-a;ref=a}}});if(last&&g.length)gap+=g[0][3]-last;if(g.length)last=g.at(-1)[3]}return{km:km/1000,down,up,sec,gap}}
+function undraw(id){for(const l of rl.get(id)??[]){scene.remove(l);l.geometry.dispose();l.material.dispose()}rl.delete(id);dirty=true}
+function drawRun(r){undraw(r.id);if(r.hide)return;const L=[];for(const g of r.segs){const a=[];g.forEach((q,i)=>{const A=toXZ(q[0],q[1]),B=i?toXZ(g[i-1][0],g[i-1][1]):A,n=i?Math.max(1,Math.ceil(Math.hypot(A[0]-B[0],A[1]-B[1])/15)):1;for(let k=1;k<=n;k++){const x=B[0]+(A[0]-B[0])*k/n,z=B[1]+(A[1]-B[1])*k/n;if(inside(x,z))a.push(x,hAt(x,z)+12,z)}});
+    if(a.length<6)continue;const G=()=>{const o=new LineGeometry();o.setPositions(a);return o};for(const[c,w,o]of[[0xffffff,6.5,5],[r.color,3.8,6]]){const m=new LineMaterial({color:c,linewidth:w,depthWrite:false});m.resolution.set(innerWidth,innerHeight);const l=new Line2(G(),m);l.renderOrder=o;l.frustumCulled=false;scene.add(l);L.push(l)}}rl.set(r.id,L);dirty=true}
+addEventListener('resize',()=>{for(const L of rl.values())for(const l of L)l.material.resolution.set(innerWidth,innerHeight)});
+const awake=async()=>{if(!rec?.on)return;try{wake=await navigator.wakeLock.request('screen')}catch{$('rmsg').textContent='Ton cell peut s’éteindre pendant la run. Va dans Réglages, Luminosité et affichage, Verrouillage auto, et choisis Jamais.'}};
+let lastFix=0;
+function recPos(p){if(!rec?.on)return;const{latitude:la,longitude:lo,accuracy:ac,altitude:al}=p.coords,t=p.timestamp/1000;lastFix=Date.now();if(ac>40)return;
+  const q=[+la.toFixed(6),+lo.toFixed(6),al==null?null:Math.round(al),Math.round(t)];let g=rec.segs.at(-1);const l=g?.at(-1);
+  if(l){const d=dist(l,q),dt=t-l[3];if(d<Math.max(4,ac*.4)&&dt<30)return;if(dt>0&&d/dt>70)return;if(rec.cut||(dt>60&&d>60))rec.segs.push(g=[])}else if(!g)rec.segs.push(g=[]);
+  rec.cut=0;g.push(q);const n=rec.segs.reduce((a,b)=>a+b.length,0);if(n-drawn>=5||n<4){drawn=n;drawRun(rec);saveRun(rec)}}
+const tick=()=>{if(!rec)return;const s=stats(rec),lost=rec.on&&lastFix&&Date.now()-lastFix>20000,T=rec.on?`${n1(s.km)} km, ${Math.round(s.down)} m descendus`:'Run interrompue';$('rlive').textContent=lost?T+'. GPS perdu, je cherche…':T;$('rtime').textContent=clock(s.sec);$('ltime').textContent=clock(s.sec);$('lstat').textContent=$('rlive').textContent};
+setInterval(()=>{if(rec)tick()},1000);
+function recUi(){$('rgo').textContent=rec?(rec.on?'Terminer la run':'Continuer la run'):'Commencer une run';$('rend').hidden=!rec||rec.on;$('rlock').hidden=!rec?.on;$('rnow').hidden=!rec;$('brec').classList.toggle('on',!!rec?.on);tick()}
+function go(){rec??={id:'r'+Date.now().toString(36),name:'Run du '+new Date().toLocaleDateString('fr-CA',{day:'numeric',month:'long'}),at:Date.now(),color:PAL[runs.length%PAL.length],segs:[]};rec.on=1;rec.cut=rec.segs.length?1:0;lastFix=Date.now();drawn=0;$('rmsg').textContent='';store.set('jm-rec',rec.id);saveRun(rec);locate();awake();recUi()}
+async function end(){const r=rec;if(!r)return;r.on=0;delete r.cut;rec=null;store.set('jm-rec',null);wake?.release?.().catch(()=>{});wake=null;
+  if(r.segs.reduce((a,b)=>a+b.length,0)<2){undraw(r.id);await tx('readwrite',o=>o.delete(r.id)).catch(()=>{});$('rmsg').textContent='Rien d’enregistré : le GPS n’a pas eu le temps de te suivre.'}
+  else{await saveRun(r);runs.unshift(r);drawRun(r);$('rmsg').textContent='Run gardée sur ton téléphone.'}recUi();list()}
+function gpxOf(r){const e=v=>String(v).replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));return`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Jacques Map" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${e(r.name)}</name>${r.segs.map(g=>'<trkseg>'+g.map(q=>`<trkpt lat="${q[0]}" lon="${q[1]}">${q[2]==null?'':`<ele>${q[2]}</ele>`}<time>${new Date(q[3]*1000).toISOString()}</time></trkpt>`).join('')+'</trkseg>').join('')}</trk></gpx>`}
+async function share(r){const f=new File([gpxOf(r)],r.name.replace(/[^\p{L}\p{N} -]/gu,'').trim().replace(/ +/g,'-')+'.gpx',{type:'application/gpx+xml'});
+  if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000)}
+function list(){const u=$('ritems');u.textContent='';for(const r of runs){const s=stats(r),li=document.createElement('li'),b=document.createElement('input'),i=document.createElement('small'),w=document.createElement('div'),B=(t,f)=>{const k=document.createElement('button');k.textContent=t;k.onclick=f;w.append(k);return k};
+    b.value=r.name;b.maxLength=40;b.setAttribute('aria-label','Nom de la run');b.style.borderLeft='8px solid '+hex(r.color);b.onchange=()=>{r.name=b.value.trim()||r.name;b.value=r.name;saveRun(r)};b.onkeydown=e=>e.key==='Enter'&&b.blur();
+    i.textContent=`${n1(s.km)} km, ${Math.round(s.down)} m descendus, ${Math.round(s.up)} m montés, ${clock(s.sec)}`+(s.gap>60?`. Trou de ${clock(s.gap)} dans la trace`:'');w.className='rb';
+    B('Voir',()=>{const q=r.segs[0]?.[0];if(r.hide){r.hide=0;saveRun(r);drawRun(r);list()}if(q){const[x,z]=toXZ(q[0],q[1]);if(inside(x,z)){panel('runs');fly(x,z)}else $('rmsg').textContent='Cette run est hors du secteur Boulder. Tu peux quand même l’exporter.'}});
+    B(r.hide?'Afficher':'Cacher',()=>{r.hide=r.hide?0:1;saveRun(r);drawRun(r);list()});B('Exporter',()=>share(r));
+    arm(B(''),()=>r.id,r.name,async id=>{try{await tx('readwrite',o=>o.delete(id));undraw(id);runs=runs.filter(k=>k.id!==id);list()}catch{$('rmsg').textContent='La suppression n’a pas marché. Réessaie.'}});li.append(b,i,w);u.append(li)}$('rnone').hidden=runs.length>0}
+if(solo&&navigator.geolocation){$('brec').hidden=false;$('brec').onclick=()=>panel('runs');$('runs').querySelector('.x').onclick=()=>panel('runs');
+  let sure=0;$('rgo').onclick=()=>{if(!rec?.on){go();return}if(!sure){$('rgo').textContent='Sûr ? Appuie encore';sure=setTimeout(()=>{sure=0;recUi()},3000);return}clearTimeout(sure);sure=0;end()};$('rend').onclick=end;
+  $('rlock').onclick=()=>{$('lock').hidden=false;panel('runs')};const un=()=>{clearTimeout(lockT);$('lock').classList.remove('h')};
+  $('lock').onpointerdown=()=>{un();$('lock').classList.add('h');lockT=setTimeout(()=>{un();$('lock').hidden=true;dirty=true},2000)};$('lock').onpointerup=$('lock').onpointercancel=un;$('lock').oncontextmenu=e=>e.preventDefault();
+  document.addEventListener('visibilitychange',()=>{if(!rec)return;if(document.hidden)saveRun(rec);else awake()});
+  tx('readonly',o=>o.getAll()).then(a=>{const id=store.get('jm-rec',null);for(const r of a){if(r.id===id){rec=r;rec.on=0}else runs.push(r);drawRun(r)}runs.sort((x,y)=>y.at-x.at);list();recUi();if(rec){$('rmsg').textContent='L’app s’est fermée pendant ta run. Continue-la ou termine-la.';if($('runs').hidden)panel('runs')}}).catch(()=>$('rmsg').textContent='Je n’arrive pas à ouvrir tes runs. Ferme l’app et rouvre-la.')}
+
 // ---------- hors ligne ----------
-if(solo&&'serviceWorker'in navigator){const o=$('off');o.hidden=false;const old=navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(old&&!sel&&performance.now()<20000)location.reload()});navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(async()=>{const k=await navigator.storage?.persist?.().catch(()=>false);o.textContent='Prête hors ligne : la carte est sur ton téléphone.'+(k?'':' Ouvre-la depuis l’écran d’accueil pour qu’elle y reste.')}).catch(()=>o.textContent='Pas encore prête hors ligne. Rouvre-la avec du réseau.')}
+if(solo&&'serviceWorker'in navigator){const o=$('off');o.hidden=false;const old=navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(old&&!sel&&!rec?.on&&performance.now()<20000)location.reload()});navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(async()=>{const k=await navigator.storage?.persist?.().catch(()=>false);o.textContent='Prête hors ligne : la carte est sur ton téléphone.'+(k?'':' Ouvre-la depuis l’écran d’accueil pour qu’elle y reste.')}).catch(()=>o.textContent='Pas encore prête hors ligne. Rouvre-la avec du réseau.')}
 
 const v=new T.Vector3();
-function frame(now){requestAnimationFrame(frame);
+function frame(now){requestAnimationFrame(frame);if(!$('lock').hidden)return;
   if(flyTo){const k=Math.min(1,(now-flyTo.s)/flyTo.d),e=k<0?0:k*k*(3-2*k);cam.position.lerpVectors(flyTo.p0,flyTo.p,e);C.target.lerpVectors(flyTo.t0,flyTo.t,e);if(k===1)flyTo=null;dirty=true}
   C.update();if(!dirty)return;dirty=false;
   const t=C.target,x=cl(t.x,-H,H),z=cl(t.z,-H,H);cam.position.x+=x-t.x;cam.position.z+=z-t.z;t.x=x;t.z=z;
