@@ -61,7 +61,7 @@ void main(){
   c=mix(vec3(.93,.90,.84),vec3(.76,.84,.64),max(f,smoothstep(1950.,1650.,p.y)*.75));c*=.62+.48*sun;}
  float sl=degrees(atan(length(n.xy),n.z));
  if(ov>.5&&ov<1.5){vec4 k=vec4(0.);
-  if(sl>=45.)k=vec4(.16,.10,.30,.78);else if(sl>=40.)k=vec4(.48,.17,.65,.72);else if(sl>=35.)k=vec4(.87,.13,.13,.70);else if(sl>=30.)k=vec4(.97,.50,.08,.68);else if(sl>=25.)k=vec4(.99,.86,.16,.60);
+  if(sl>=45.)k=vec4(.16,.10,.30,.78);else if(sl>=40.)k=vec4(.48,.17,.65,.72);else if(sl>=35.)k=vec4(.87,.13,.13,.70);else if(sl>=30.)k=vec4(.97,.50,.08,.68);else if(sl>=25.)k=vec4(.99,.86,.16,.60);else if(sl>=10.)k=vec4(.18,.70,.36,.52);else k=vec4(.16,.55,.93,.52);
   c=mix(c,k.rgb*(.72+.4*sun),k.a);}
  if(ov>1.5&&sl>3.){float a=mod(floor(degrees(atan(n.x,n.y))/45.+.5)+8.,8.);
   vec3 k=a<.5?vec3(.15,.35,.85):a<1.5?vec3(.15,.68,.85):a<2.5?vec3(.2,.7,.35):a<3.5?vec3(.7,.8,.2):a<4.5?vec3(.98,.8,.15):a<5.5?vec3(.96,.5,.12):a<6.5?vec3(.86,.2,.2):vec3(.55,.25,.75);
@@ -145,7 +145,7 @@ document.querySelector('label.f').onkeydown=e=>{if(e.key==='Enter'||e.key===' ')
 $('nogpx').onclick=()=>{rename('l:gpx');track(null);store.set('jm-gpx',null);$('gmsg').textContent=''};
 
 // ---------- couches ----------
-const LEG={1:['Pente',[['25°','#fddb29'],['30°','#f78014'],['35°','#de2121','#fff'],['40°','#7a2ba6','#fff'],['45°+','#291a4d','#fff']],'Pente moyenne sur environ 60 m. Les petites falaises et les ruptures courtes ne paraissent pas.'],
+const LEG={1:['Pente',[['0-10','#2f8fee'],['10-25','#35b562'],['25-30','#fddb29'],['30-35','#f78014'],['35-40','#de2121','#fff'],['40-45','#7a2ba6','#fff'],['45+','#291a4d','#fff']],'En degrés, moyenne sur environ 60 m. Les petites falaises ne paraissent pas. Bleu et vert : la pente est douce ici, mais une avalanche peut venir d’en haut.'],
  2:['Orientation',[['N','#2659d9','#fff'],['NE','#26add9'],['E','#33b359'],['SE','#b3cc33'],['S','#facc26'],['SO','#f5801f'],['O','#db3333','#fff'],['NO','#8c40bf','#fff']],'Le côté vers lequel la pente fait face.']};
 const setOv=v=>{U.ov.value=v;$('bslope').ariaPressed=String(v===1);$('basp').ariaPressed=String(v===2);$('leg').hidden=!v;if(v){const d=$('leg').firstElementChild;d.textContent='';for(const[t,b,c]of LEG[v][1]){const s=document.createElement('span');s.textContent=t;s.style.background=b;if(c)s.style.color=c;d.append(s)}$('leg').lastElementChild.textContent=LEG[v][2]}store.set('jm-ov',v);dirty=true};
 const setBg=async v=>{try{const t=await load(v==='hiver'?'hiver':'ete');bg=v;U.sat.value=t;U.mode.value=BG.indexOf(v);store.set('jm-bg',v);for(const b of $('bgs').children)b.ariaPressed=String(b.dataset.b===v);dirty=true}catch{$('lmsg').textContent='Ce fond ne s’est pas chargé. Réessaie avec du réseau.'}};
