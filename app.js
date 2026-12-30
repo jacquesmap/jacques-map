@@ -94,6 +94,11 @@ const trip=solo?store.get('jm-trip',null):(await import('./sortie.js')).default;
 const base=trip?.base??[];
 // noms changés pour ce qui vient de la sortie (points rouges, lignes, trace GPX)
 const names=store.get('jm-names',{}),rename=(id,n)=>{if(n)names[id]=n;else delete names[id];return store.set('jm-names',names)};for(const p of base)p.name=names[p.id]??p.name;
+// couleurs choisies, par point ou par ligne (une run garde la sienne avec elle)
+const cols=store.get('jm-cols',{}),recol=(id,c)=>{const was=cols[id];cols[id]=c;if(store.set('jm-cols',cols))return true;if(was)cols[id]=was;else delete cols[id];return false};
+const COL=[['#ff7a00','Orange'],['#e2362b','Rouge'],['#ff2f86','Rose'],['#8a2be2','Mauve'],['#1668e3','Bleu'],['#0097c4','Turquoise'],['#00a878','Vert'],['#ffc400','Jaune'],['#12263a','Noir'],['#ffffff','Blanc']];
+const ink=c=>{const[r,g,b]=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16));return r*.3+g*.59+b*.11>150?'#12263a':'#fff'};
+function swatch(box,now,pick,list=COL){box.textContent='';for(const[c,n]of list){const b=document.createElement('button');b.type='button';b.style.background=c;b.setAttribute('aria-label',n);b.ariaPressed=String(c===now);b.onclick=()=>{if(pick(c)===false)return;for(const k of box.children)k.ariaPressed=String(k===b)};box.append(b)}}
 let mine=store.get('jm-pts',[]),db=null,sel=null;
 let gone=store.get('jm-hide',[]);const all=()=>[...base.filter(p=>!gone.includes(p.id)),...mine];
 const pins=new Map();
@@ -104,7 +109,7 @@ function draw(){
   for(const p of[...all(),...(sel&&!sel.id?[{...sel,id:'_',name:'Ici'}]:[])]){
     let e=pins.get(p.id);if(!e){const el=document.createElement('button');el.append(document.createElement('i'));$('pins').append(el);e={el};pins.set(p.id,e);el.onclick=()=>e.p.id!=='_'&&open({...e.p})}
     e.p=p;const[x,z]=toXZ(p.lat,p.lon);e.v=new T.Vector3(x,hAt(x,z),z);e.el.hidden=!lay.pts&&p.id!=='_';
-    e.el.className='pin'+(p.k?' k':'')+(sel&&(sel.id===p.id||p.id==='_')?' sel':'');e.el.firstChild.textContent=p.name;
+    e.el.className='pin'+(p.k?' k':'')+(sel&&(sel.id===p.id||p.id==='_')?' sel':'');e.el.firstChild.textContent=p.name;const c=cols[p.id];e.el.classList.toggle('col',!!c);if(c){e.el.style.setProperty('--c',c);e.el.style.setProperty('--t',ink(c))}
   }
   const ul=$('items');ul.textContent='';
   for(const p of all()){const li=document.createElement('li'),b=document.createElement('button'),s=document.createElement('small'),[x,z]=toXZ(p.lat,p.lon);
@@ -132,7 +137,7 @@ function remove(id){const it=all().find(p=>p.id===id);if(!it)return;trash(it.k?{
 function open(p){sel=p;const[x,z]=toXZ(p.lat,p.lon),t=terrain(x,z);
   $('iname').textContent=p.name||'Cet endroit';$('icoord').textContent=p.lat.toFixed(5)+', '+p.lon.toFixed(5);
   $('ialt').textContent=Math.round(t.alt).toLocaleString('fr-CA')+' m';$('isl').textContent=Math.round(t.slope)+'°';$('ias').textContent=t.dir;
-  $('save').hidden=!p.id;$('hint').hidden=!!p.id;$('del').hidden=!p.id;calmDel();$('pname').value=p.name||'';$('info').hidden=false;$('list').hidden=$('lays').hidden=$('runs').hidden=true;$('bpts').ariaPressed=$('blay').ariaPressed=$('brec').ariaPressed='false';undoUi();draw()}
+  $('save').hidden=!p.id;$('hint').hidden=!!p.id;$('del').hidden=!p.id;calmDel();$('pcol').hidden=!p.id;if(p.id)swatch($('pcol'),cols[p.id]??(p.k?'#e2362b':'#ffffff'),c=>{if(!recol(p.id,c)){$('iname').textContent='Le téléphone refuse d’enregistrer';return false}draw()});$('pname').value=p.name||'';$('info').hidden=false;$('list').hidden=$('lays').hidden=$('runs').hidden=true;$('bpts').ariaPressed=$('blay').ariaPressed=$('brec').ariaPressed='false';undoUi();draw()}
 function close(){sel=null;$('info').hidden=true;draw()}
 const calmDel=arm($('del'),()=>sel?.id);$('info').querySelector('.x').onclick=close;
 $('save').onsubmit=e=>{e.preventDefault();const k=base.find(q=>q.id===sel?.id);if(k){const n=$('pname').value.trim();$('pname').blur();if(n){k.name=n;if(!rename(k.id,n)){$('iname').textContent='Le téléphone refuse d’enregistrer';return}}close();return}const p=mine.find(q=>q.id===sel?.id);if(!p)return;p.name=$('pname').value.trim()||p.name;p.sent=0;keep();push(p);$('pname').blur();close()};
@@ -163,9 +168,9 @@ const LEG={1:['Pente',[['0-10','#2f8fee'],['10-25','#35b562'],['25-30','#fddb29'
 const setOv=v=>{U.ov.value=v;$('bslope').ariaPressed=String(v===1);$('basp').ariaPressed=String(v===2);$('leg').hidden=!v;if(v){const d=$('leg').firstElementChild;d.textContent='';for(const[t,b,c]of LEG[v][1]){const s=document.createElement('span');s.textContent=t;s.style.background=b;if(c)s.style.color=c;d.append(s)}$('leg').lastElementChild.textContent=LEG[v][2]}store.set('jm-ov',v);dirty=true};
 const setBg=async v=>{try{const t=await load(v==='hiver'?'hiver':'ete');bg=v;U.sat.value=t;U.mode.value=BG.indexOf(v);store.set('jm-bg',v);for(const b of $('bgs').children)b.ariaPressed=String(b.dataset.b===v);dirty=true}catch{$('lmsg').textContent='Ce fond ne s’est pas chargé. Réessaie avec du réseau.'}};
 for(const b of $('bgs').children)b.onclick=()=>{$('lmsg').textContent='';setBg(b.dataset.b)};
-const run={ski:[],skidoo:[]},lms=[];let mkLine;{
+const run={ski:[],skidoo:[]},lms=[];let mkLine;const lmat={},LC={ski:'#ff2f86',skidoo:'#1668e3'},lineCol=(k,c=cols['l:'+k]??LC[k])=>{lmat[k]?.color.set(c);dirty=true};{
   const mk=(c,w,o)=>{const m=new LineMaterial({color:c,linewidth:w,depthWrite:false});lms.push(m);return m};
-  mkLine=k=>{const c=k==='ski'?0xff2f86:0x1668e3,up=k==='ski'?10:7,ms=[[mk(0xffffff,6.5,0),0],[mk(c,3.8,-4),1]];
+  mkLine=k=>{const up=k==='ski'?10:7,ms=[[mk(0xffffff,6.5,0),0],[lmat[k]=mk(new T.Color(cols['l:'+k]??LC[k]),3.8,-4),1]];
     for(const seg of trip?.[k]??[]){const a=[];for(let i=0;i<seg.length;i++){const A=toXZ(...seg[i]),B=i?toXZ(...seg[i-1]):A,n=i?Math.max(1,Math.ceil(Math.hypot(A[0]-B[0],A[1]-B[1])/15)):1;for(let q=1;q<=n;q++){const x=B[0]+(A[0]-B[0])*q/n,z=B[1]+(A[1]-B[1])*q/n;a.push(x,hAt(x,z)+up,z)}}
       const g=new LineGeometry();g.setPositions(a);for(const[m,o]of ms){const l=new Line2(g,m);l.renderOrder=(k==='ski'?3:1)+o;l.frustumCulled=false;scene.add(l);run[k].push(l)}}};mkLine('skidoo');mkLine('ski')}
 const setLay=(k,v)=>{lay[k]=v;$('l'+k).ariaChecked=String(!!v);store.set('jm-lay',lay);U.cont.value=lay.cont;for(const n of['ski','skidoo'])for(const l of run[n])l.visible=!!lay[n];draw()};
@@ -204,9 +209,9 @@ if(solo){$('move').hidden=false;$('move').textContent='Coller mes points';$('mov
       const ok=q=>isFinite(q?.lat)&&isFinite(q?.lon)&&typeof q.id==='string',seg=a=>Array.isArray(a)?a.filter(g=>Array.isArray(g)&&g.every(c=>isFinite(c?.[0])&&isFinite(c?.[1]))):[];
       const add=d.points.filter(ok).map(q=>({id:q.id,name:String(q.name).slice(0,40),lat:+q.lat,lon:+q.lon,at:+q.at||0}));mine=[...mine.filter(m=>!add.some(q=>q.id===m.id)),...add];
       const saved=keep()&&store.set('jm-trip',{ski:seg(d.trip?.ski),skidoo:seg(d.trip?.skidoo),base:(d.trip?.base??[]).filter(ok).map(q=>({id:q.id,name:String(q.name).slice(0,40),lat:+q.lat,lon:+q.lon,k:1}))});
-      if(!saved)throw 1;store.set('jm-hide',[]);store.set('jm-names',{});location.reload()}catch(e){$('gmsg').textContent=e===1?'Pas assez de place sur ce téléphone.':'Ce texte ne vient pas de Jacques Map. Recopie-le au complet.'}}}
+      if(!saved)throw 1;store.set('jm-hide',[]);store.set('jm-names',{});store.set('jm-cols',{});location.reload()}catch(e){$('gmsg').textContent=e===1?'Pas assez de place sur ce téléphone.':'Ce texte ne vient pas de Jacques Map. Recopie-le au complet.'}}}
 else $('move').hidden=false,$('move').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify({app:'jacques-map',points:mine.map(({id,name,lat,lon,at})=>({id,name,lat,lon,at})),trip}));$('gmsg').textContent='Copié. Ouvre la nouvelle Jacques Map, puis Points et « Coller mes points ».'}catch{$('gmsg').textContent='La copie n’a pas marché. Réessaie.'}};
-for(const k of['ski','skidoo'])$('l'+k).hidden=!trip?.[k]?.length;const lineNames=()=>{for(const k of['ski','skidoo'])if(names['l:'+k])$('l'+k).querySelector('b').textContent=names['l:'+k]};lineNames();
+for(const k of['ski','skidoo'])$('l'+k).hidden=!trip?.[k]?.length;const lineNames=()=>{for(const k of['ski','skidoo']){const b=$('l'+k).querySelector('b');if(names['l:'+k])b.textContent=names['l:'+k];if(cols['l:'+k]){b.style.color='';b.style.borderLeft='8px solid '+cols['l:'+k];b.style.paddingLeft='8px'}}};lineNames();
 
 // ---------- ma position ----------
 const DECL=14.7; // déclinaison magnétique à Boulder, début 2027 (WMM2025), vers l'est
@@ -264,19 +269,20 @@ let ed=null,edT=0;
 const cutSegs=(F,a,b)=>{let i=0;const o=[];for(const g of F){const k=g.filter(()=>{const y=i>=a&&i<=b;i++;return y});if(k.length)o.push(k)}return o};
 function edDraw(){edT=0;if(!ed)return;const{r,F,P,a,b}=ed,s=stats({segs:cutSegs(F,a,b)}),lab=i=>{const q=P[i],al=ground(q);return(q[3]?new Date(q[3]*1000).toLocaleTimeString('fr-CA',{hour:'2-digit',minute:'2-digit'}):'point '+(i+1))+(al==null?'':', '+Math.round(al)+' m')};
   $('ea').value=a;$('eb').value=b;$('eal').textContent='Début : '+lab(a);$('ebl').textContent='Fin : '+lab(b);$('est').textContent=`Tu gardes ${n1(s.km)} km, ${Math.round(s.down)} m descendus${s.sec?', '+clock(s.sec):''}. Le gris sera coupé.`;
-  drawRun({id:'_a',color:0x7d8790,segs:a?cutSegs(F,0,a):[]});drawRun({id:'_b',color:0x7d8790,segs:b<P.length-1?cutSegs(F,b,P.length-1):[]});drawRun({id:r.id,color:r.color,segs:cutSegs(F,a,b)})}
+  drawRun({id:'_a',color:0x7d8790,segs:a?cutSegs(F,0,a):[]});drawRun({id:'_b',color:0x7d8790,segs:b<P.length-1?cutSegs(F,b,P.length-1):[]});drawRun({id:r.id,color:ed.col,segs:cutSegs(F,a,b)})}
 const edSet=(k,v)=>{if(!ed)return;v=Math.round(+v);if(k==='a')ed.a=Math.max(0,Math.min(v,ed.b-1));else ed.b=Math.min(ed.P.length-1,Math.max(v,ed.a+1));edT||=requestAnimationFrame(edDraw)};
 // vue presque d'en haut, le point au-dessus du panneau
 const edLook=(x,z)=>{const f=C.target.clone().sub(cam.position).setY(0);f.lengthSq()>1?f.normalize():f.set(0,0,-1);const t=new T.Vector3(x,0,z).addScaledVector(f,-520);t.y=hAt(x,z);look(t.clone().addScaledVector(f,-900).add(new T.Vector3(0,2300,0)),t)};
 const edFly=k=>{if(!ed)return;const q=ed.P[ed[k]],[x,z]=toXZ(q[0],q[1]);if(inside(x,z))edLook(x,z);else $('est').textContent+=' Ce bout est hors de la carte.'};
+const TCOL=COL.slice(0,9),edCol=(now,show)=>{$('ecol').hidden=$('ecl').hidden=!show;if(show)swatch($('ecol'),now,c=>{ed.col=show===1?parseInt(c.slice(1),16):c;if(show===1){if(ed.trim)edDraw();else drawRun({...ed.r,hide:0,color:ed.col})}else show(c)},TCOL)};
 const edOpen=(name,trim)=>{setTimeout(undoUi);$('en').value=name;$('etrim').hidden=!trim;$('emsg').textContent='';$('edit').hidden=false;$('rmain').hidden=true;$('runs').scrollTop=0};
-function edit(r){const F=r.full??r.segs,P=F.flat(),trim=P.length>2;ed={r,F,P,trim,a:r.trim?.[0]??0,b:r.trim?.[1]??P.length-1};edOpen(r.name,trim);if(trim){for(const k of['ea','eb'])$(k).max=P.length-1;edDraw();edFly('b')}}
-const editName=(name,save)=>{ed={save};edOpen(name,false);$('en').focus();$('en').select()};
-function edEnd(){if(!ed)return;const r=ed.r;ed=null;$('en').blur();if(r){undraw('_a');undraw('_b');drawRun(r)}$('edit').hidden=true;$('rmain').hidden=false;list();undoUi()}
-async function edSave(){if(!ed)return;const n=$('en').value.trim(),no=()=>$('emsg').textContent='Le téléphone refuse d’enregistrer. Libère de l’espace.';if(ed.save){if(n&&ed.save(n)===false){no();return}$('rmsg').textContent='';edEnd();return}
-  const{r,F,P,a,b,trim}=ed,old=[r.name,r.segs,r.full,r.trim],was=old[3]??[0,P.length-1],moved=trim&&(a!==was[0]||b!==was[1]),all=!a&&b===P.length-1;r.name=n||r.name;
+function edit(r){const F=r.full??r.segs,P=F.flat(),trim=P.length>2;ed={r,F,P,trim,a:r.trim?.[0]??0,b:r.trim?.[1]??P.length-1,col:r.color};edOpen(r.name,trim);edCol(hex(r.color),1);if(trim){for(const k of['ea','eb'])$(k).max=P.length-1;edDraw();edFly('b')}}
+const editName=(name,save,k)=>{ed={save,k};edOpen(name,false);edCol(k&&(cols['l:'+k]??LC[k]),k&&(c=>lineCol(k,c)))};
+function edEnd(){if(!ed)return;const{r,k}=ed;ed=null;if(k)lineCol(k);$('en').blur();if(r){undraw('_a');undraw('_b');drawRun(r)}$('edit').hidden=true;$('rmain').hidden=false;list();undoUi()}
+async function edSave(){if(!ed)return;const n=$('en').value.trim(),no=()=>$('emsg').textContent='Le téléphone refuse d’enregistrer. Libère de l’espace.';if(ed.save){if(n&&ed.save(n)===false||ed.col&&!recol('l:'+ed.k,ed.col)){no();return}lineNames();$('rmsg').textContent='';edEnd();return}
+  const{r,F,P,a,b,trim}=ed,old=[r.name,r.segs,r.full,r.trim,r.color],was=old[3]??[0,P.length-1],moved=trim&&(a!==was[0]||b!==was[1]),all=!a&&b===P.length-1;r.name=n||r.name;r.color=ed.col;
   if(moved){r.segs=all?F:cutSegs(F,a,b);if(all){delete r.full;delete r.trim}else{r.full=F;r.trim=[a,b]}}
-  if(!await saveRun(r)){[r.name,r.segs,r.full,r.trim]=old;no();return}
+  if(!await saveRun(r)){[r.name,r.segs,r.full,r.trim,r.color]=old;no();return}
   $('rmsg').textContent=!moved?'':all?'Run gardée au complet.':'Run coupée. Le bout enlevé reste récupérable dans Modifier.';edEnd()}
 async function importRun(f){try{const d=new DOMParser().parseFromString(await f.text(),'text/xml'),segs=[];for(const t of d.getElementsByTagNameNS('*','trkseg')){let g=[];for(const e of t.getElementsByTagNameNS('*','trkpt')){const v=n=>e.getElementsByTagNameNS('*',n)[0]?.textContent,la=+e.getAttribute('lat'),lo=+e.getAttribute('lon'),el=v('ele'),ti=Date.parse(v('time')??'')/1000;if(!isFinite(la)||!isFinite(lo)||!la)continue;
       const q=[+la.toFixed(6),+lo.toFixed(6),el!=null&&isFinite(+el)?Math.round(+el):null,Math.round(ti)||0],l=g.at(-1);if(l&&q[3]-l[3]>60&&dist(l,q)>60){segs.push(g);g=[]}g.push(q)}if(g.length)segs.push(g)}
@@ -290,10 +296,10 @@ function list(){const u=$('ritems');u.textContent='';for(const r of runs){const 
     B(r.hide?'Afficher':'Cacher',()=>{r.hide=r.hide?0:1;saveRun(r);drawRun(r);list()});B('Modifier',()=>edit(r));B('Exporter',()=>share(r));
     arm(B(''),()=>r.id,r.name,async id=>{try{r.del=1;await tx('readwrite',o=>o.put(r));undraw(id);runs=runs.filter(k=>k.id!==id);trash({t:'run',id,n:r.name});list()}catch{$('rmsg').textContent='La suppression n’a pas marché. Réessaie.';delete r.del}});li.append(b,i,w);u.append(li)}
   // les lignes d'avant : celles collées avec les points, et la trace GPX rose
-  const old=(id,def,color,segs,shown,hide,del)=>{const name=names[id]??def;const s=stats({segs}),li=document.createElement('li'),b=document.createElement('b'),i=document.createElement('small'),w=document.createElement('div'),B=(t,f)=>{const k=document.createElement('button');k.textContent=t;k.onclick=f;w.append(k);return k};
+  const old=(id,def,c0,segs,shown,hide,del)=>{const name=names[id]??def,color=cols[id]??c0;const s=stats({segs}),li=document.createElement('li'),b=document.createElement('b'),i=document.createElement('small'),w=document.createElement('div'),B=(t,f)=>{const k=document.createElement('button');k.textContent=t;k.onclick=f;w.append(k);return k};
     b.textContent=name;b.style.borderColor=color;i.textContent=`${n1(s.km)} km, ${Math.round(s.down)} m descendus`;w.className='rb';
     B('Voir',()=>{if(!shown)hide?.();const q=segs[0]?.[0];if(q){const[x,z]=toXZ(q[0],q[1]);if(inside(x,z)){panel('runs');fly(x,z)}}});if(hide)B(shown?'Cacher':'Afficher',()=>{hide();list()});
-    B('Modifier',()=>editName(name,n=>{if(!rename(id,n))return false;lineNames()}));arm(B(''),()=>0,name,()=>{if(del()===false)$('rmsg').textContent='La suppression n’a pas marché. Réessaie.';list()});li.append(b,i,w);u.append(li)};
+    B('Modifier',()=>editName(name,n=>{if(!rename(id,n))return false},trip?.[id.slice(2)]?id.slice(2):0));arm(B(''),()=>0,name,()=>{if(del()===false)$('rmsg').textContent='La suppression n’a pas marché. Réessaie.';list()});li.append(b,i,w);u.append(li)};
   for(const[k,name,c]of[['ski','Descente en ski','#ff2f86'],['skidoo','Trajets en skidoo','#1668e3']])if(trip?.[k]?.length)old('l:'+k,name,c,trip[k],lay[k],()=>setLay(k,lay[k]?0:1),()=>{const was=trip[k];trip[k]=[];if(!store.set('jm-trip',trip)){trip[k]=was;return false}trash({t:'line',k,segs:was,n:names['l:'+k]??name});for(const l of run[k]){scene.remove(l);l.geometry.dispose()}run[k]=[];$('l'+k).hidden=true;dirty=true});
   const g=line&&store.get('jm-gpx',null);if(g)old('l:gpx','Trace GPX','#ff3d8b',[g],1,null,()=>$('nogpx').onclick());
   $('rnone').hidden=u.children.length>0}
