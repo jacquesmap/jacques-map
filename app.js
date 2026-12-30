@@ -157,7 +157,7 @@ function remove(id){const it=all().find(p=>p.id===id);if(!it)return;trash(it.k?{
 function open(p){sel=p;const[x,z]=toXZ(p.lat,p.lon),t=terrain(x,z);
   $('iname').textContent=p.name||'Cet endroit';$('icoord').textContent=p.lat.toFixed(5)+', '+p.lon.toFixed(5);
   $('ialt').textContent=Math.round(t.alt).toLocaleString('fr-CA')+' m';$('isl').textContent=Math.round(t.slope)+'°';$('ias').textContent=t.dir;
-  $('save').hidden=!p.id;$('hint').hidden=!!p.id;$('del').hidden=!p.id;calmDel();$('pmsg').textContent='';$('pshots').textContent='';$('pshots').hidden=true;gallery();$('pcol').hidden=!p.id;if(p.id)swatch($('pcol'),cols[p.id]??(p.k?'#e2362b':'#ffffff'),c=>{if(!recol(p.id,c)){$('iname').textContent='Le téléphone refuse d’enregistrer';return false}draw()});$('pname').value=p.name||'';$('info').hidden=false;$('list').hidden=$('lays').hidden=$('runs').hidden=true;$('bpts').ariaPressed=$('blay').ariaPressed=$('brec').ariaPressed='false';undoUi();draw()}
+  $('save').hidden=!p.id;$('hint').hidden=!!p.id;$('delrow').hidden=!p.id;calmShare();calmDel();$('pmsg').textContent='';$('pshots').textContent='';$('pshots').hidden=true;gallery();$('pcol').hidden=!p.id;if(p.id)swatch($('pcol'),cols[p.id]??(p.k?'#e2362b':'#ffffff'),c=>{if(!recol(p.id,c)){$('iname').textContent='Le téléphone refuse d’enregistrer';return false}draw()});$('pname').value=p.name||'';$('info').hidden=false;$('list').hidden=$('lays').hidden=$('runs').hidden=true;$('bpts').ariaPressed=$('blay').ariaPressed=$('brec').ariaPressed='false';undoUi();draw()}
 function close(){sel=null;$('info').hidden=true;draw()}
 const calmDel=arm($('del'),()=>sel?.id);$('info').querySelector('.x').onclick=close;
 $('save').onsubmit=e=>{e.preventDefault();const k=base.find(q=>q.id===sel?.id);if(k){const n=$('pname').value.trim();$('pname').blur();if(n){k.name=n;if(!rename(k.id,n)){$('iname').textContent='Le téléphone refuse d’enregistrer';return}}close();return}const p=mine.find(q=>q.id===sel?.id);if(!p)return;p.name=$('pname').value.trim()||p.name;p.sent=0;keep();push(p);$('pname').blur();close()};
@@ -228,8 +228,8 @@ if(solo){$('move').hidden=false;$('move').textContent='Coller mes points';$('mov
   $('pgo').onclick=()=>{try{const d=JSON.parse($('ptxt').value);if(d.app!=='jacques-map'||!Array.isArray(d.points))throw 0;
       const ok=q=>isFinite(q?.lat)&&isFinite(q?.lon)&&typeof q.id==='string',seg=a=>Array.isArray(a)?a.filter(g=>Array.isArray(g)&&g.every(c=>isFinite(c?.[0])&&isFinite(c?.[1]))):[];
       const add=d.points.filter(ok).map(q=>({id:q.id,name:String(q.name).slice(0,40),lat:+q.lat,lon:+q.lon,at:+q.at||0}));mine=[...mine.filter(m=>!add.some(q=>q.id===m.id)),...add];
-      const saved=keep()&&store.set('jm-trip',{ski:seg(d.trip?.ski),skidoo:seg(d.trip?.skidoo),base:(d.trip?.base??[]).filter(ok).map(q=>({id:q.id,name:String(q.name).slice(0,40),lat:+q.lat,lon:+q.lon,k:1}))});
-      if(!saved)throw 1;store.set('jm-hide',[]);store.set('jm-names',{});store.set('jm-cols',{});location.reload()}catch(e){$('gmsg').textContent=e===1?'Pas assez de place sur ce téléphone.':'Ce texte ne vient pas de Jacques Map. Recopie-le au complet.'}}}
+      const saved=keep()&&(!d.trip||store.set('jm-trip',{ski:seg(d.trip?.ski),skidoo:seg(d.trip?.skidoo),base:(d.trip?.base??[]).filter(ok).map(q=>({id:q.id,name:String(q.name).slice(0,40),lat:+q.lat,lon:+q.lon,k:1}))}));
+      if(!saved)throw 1;if(d.trip){store.set('jm-hide',[]);store.set('jm-names',{})}location.reload()}catch(e){$('gmsg').textContent=e===1?'Pas assez de place sur ce téléphone.':'Ce texte ne vient pas de Jacques Map. Recopie-le au complet.'}}}
 else $('move').hidden=false,$('move').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify({app:'jacques-map',points:mine.map(({id,name,lat,lon,at})=>({id,name,lat,lon,at})),trip}));$('gmsg').textContent='Copié. Ouvre la nouvelle Jacques Map, puis Points et « Coller mes points ».'}catch{$('gmsg').textContent='La copie n’a pas marché. Réessaie.'}};
 for(const k of['ski','skidoo'])$('l'+k).hidden=!trip?.[k]?.length;const lineNames=()=>{for(const k of['ski','skidoo']){const b=$('l'+k).querySelector('b');if(names['l:'+k])b.textContent=names['l:'+k];if(cols['l:'+k]){b.style.color='';b.style.borderLeft='8px solid '+cols['l:'+k];b.style.paddingLeft='8px'}}};lineNames();
 
@@ -280,8 +280,27 @@ async function end(){const r=rec;if(!r)return;r.on=0;delete r.cut;rec=null;store
   if(r.segs.reduce((a,b)=>a+b.length,0)<2){undraw(r.id);await tx('readwrite',o=>o.delete(r.id)).catch(()=>{});$('rmsg').textContent='Rien d’enregistré : le GPS n’a pas eu le temps de te suivre.'}
   else{await saveRun(r);runs.unshift(r);drawRun(r);$('rmsg').textContent='Run gardée sur ton téléphone.'}recUi();list()}
 function gpxOf(r){const e=v=>String(v).replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));return`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Jacques Map" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${e(r.name)}</name>${r.segs.map(g=>'<trkseg>'+g.map(q=>`<trkpt lat="${q[0]}" lon="${q[1]}">${q[2]==null?'':`<ele>${q[2]}</ele>`}<time>${new Date(q[3]*1000).toISOString()}</time></trkpt>`).join('')+'</trkseg>').join('')}</trk></gpx>`}
-async function share(r){const f=new File([gpxOf(r)],r.name.replace(/[^\p{L}\p{N} -]/gu,'').trim().replace(/ +/g,'-')+'.gpx',{type:'application/gpx+xml'});
-  if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000)}
+const fname=n=>n.replace(/[^\p{L}\p{N} -]/gu,'').trim().replace(/ +/g,'-')||'jacques-map';
+// 'ok', 'non' (fenêtre fermée) ou 'encore' (le téléphone veut une nouvelle touche, si la préparation a été longue)
+async function send(f){if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return'ok'}catch(e){if(e.name==='AbortError')return'non';if(e.name==='NotAllowedError')return'encore'}}const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000);return'ok'}
+const share=r=>send(new File([gpxOf(r)],fname(r.name)+'.gpx',{type:'application/gpx+xml'}));
+// ---------- partager des points ----------
+// Un fichier .txt : c'est le format que tous les téléphones acceptent d'envoyer.
+const toB64=d=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]??'');r.onerror=no;r.readAsDataURL(new Blob([d]))});
+async function pack(P,name){const photos=[];for(const p of P)for(const f of await ofPt(p.id))photos.push({id:f.id,pid:p.k?'s-'+p.id:p.id,at:f.at,jpg:await toB64(f.data)});
+  return new File([JSON.stringify({app:'jacques-map',v:2,points:P.map(p=>({id:p.k?'s-'+p.id:p.id,name:p.name,lat:p.lat,lon:p.lon,at:p.at??0,color:cols[p.id]??(p.k?'#e2362b':undefined)})),photos})],'Points-'+fname(name)+'.txt',{type:'text/plain'})}
+function sharer(b,label,what,msg){let ready=null;const rest=()=>{ready=null;b.textContent=label;b.disabled=false};b.onclick=async()=>{try{if(!ready){const w=what();if(!w)return;b.disabled=true;b.textContent='Je prépare…';ready=await pack(...w)}const r=await send(ready);if(r==='encore'){b.disabled=false;b.textContent='Prêt, touche ici';return}rest()}catch{rest();msg('Le partage n’a pas marché. Réessaie.')}};return rest}
+const calmShare=sharer($('pshare'),'Partager',()=>{const p=all().find(q=>q.id===sel?.id);return p&&[[p],p.name]},m=>$('pmsg').textContent=m);
+sharer($('sall'),'Partager tous mes points',()=>{const P=all();if(!P.length){$('sync').textContent='Tu n’as pas encore de point à partager.';return}return[P,'Jacques-Map']},m=>$('sync').textContent=m);
+const okId=v=>typeof v==='string'&&/^[\w-]{1,60}$/.test(v),plur=(n,w)=>n+' '+w+(n>1?'s':'');
+async function importPts(t){let d;const say=m=>{if($('list').hidden)panel('list');$('sync').textContent=m;$('list').scrollTop=0};try{d=JSON.parse(t)}catch{}if(d?.app!=='jacques-map'||!Array.isArray(d.points)){say('Ce fichier ne vient pas de Jacques Map.');return}
+  const add=d.points.filter(q=>okId(q?.id)&&isFinite(q.lat)&&isFinite(q.lon)&&Math.abs(q.lat)<=90&&Math.abs(q.lon)<=180).map(q=>({id:q.id,name:String(q.name??'Point').slice(0,40)||'Point',lat:+q.lat,lon:+q.lon,at:+q.at||0,color:/^#[0-9a-f]{6}$/i.test(q.color)?q.color:null})),ids=new Set(add.map(q=>q.id)),upd=add.filter(q=>mine.some(m=>m.id===q.id)).length,was=mine;
+  mine=[...mine.filter(m=>!ids.has(m.id)),...add.map(({color,...q})=>({...q,sent:0}))].sort((a,b)=>(a.at||0)-(b.at||0));if(!keep()){mine=was;keep();say('Pas assez de place sur ce téléphone pour ajouter ces points.');return}
+  for(const q of add)if(q.color)recol(q.id,q.color);let n=0,bad=0;for(const f of Array.isArray(d.photos)?d.photos:[]){if(!okId(f?.id)||!ids.has(f.pid)||typeof f.jpg!=='string')continue;try{const data=Uint8Array.from(atob(f.jpg),c=>c.charCodeAt(0)).buffer;await px('readwrite',o=>o.put({id:f.id,pid:f.pid,at:+f.at||0,data}));n++}catch{bad++}}
+  shots.clear();for(const f of await px('readonly',o=>o.getAll()).catch(()=>[]))if(!f.del)shots.set(f.pid,(shots.get(f.pid)??0)+1);if(!lay.pts)setLay('pts',1);draw();
+  say(!add.length?'Ce fichier ne contient aucun point.':'Ajouté : '+plur(add.length,'point')+(n?' et '+plur(n,'photo'):'')+(upd?`, dont ${plur(upd,'point')} mis à jour`:'')+'.'+(bad?' Pas assez de place pour '+plur(bad,'photo')+'.':''))}
+// un fichier reçu : points de Jacques Map ou trajet GPX
+async function addFile(f){const t=await f.text().catch(()=>'');if(/^\ufeff?\s*\{/.test(t)){await importPts(t.replace(/^\ufeff/,''));return}await importRun(f);if($('runs').hidden){list();panel('runs')}$('runs').scrollTop=0}
 // modifier : on garde toujours l'enregistrement complet (r.full), donc une coupe se défait
 let ed=null,edT=0;
 const cutSegs=(F,a,b)=>{let i=0;const o=[];for(const g of F){const k=g.filter(()=>{const y=i>=a&&i<=b;i++;return y});if(k.length)o.push(k)}return o};
@@ -311,7 +330,7 @@ function list(){const u=$('ritems');u.textContent='';for(const r of runs){const 
     b.textContent=r.name;b.style.borderColor=hex(r.color);
     i.textContent=`${n1(s.km)} km, ${Math.round(s.down)} m descendus, ${Math.round(s.up)} m montés`+(s.sec?', '+clock(s.sec):'')+(s.gap>60?`. Trou de ${clock(s.gap)} dans la trace`:'');w.className='rb';
     B('Voir',()=>{const q=r.segs[0]?.[0];if(r.hide){r.hide=0;saveRun(r);drawRun(r);list()}if(q){const[x,z]=toXZ(q[0],q[1]);if(inside(x,z)){panel('runs');fly(x,z)}else $('rmsg').textContent='Cette run est hors du secteur Boulder. Tu peux quand même l’exporter.'}});
-    B(r.hide?'Afficher':'Cacher',()=>{r.hide=r.hide?0:1;saveRun(r);drawRun(r);list()});B('Modifier',()=>edit(r));B('Exporter',()=>share(r));
+    B(r.hide?'Afficher':'Cacher',()=>{r.hide=r.hide?0:1;saveRun(r);drawRun(r);list()});B('Modifier',()=>edit(r));B('Partager',()=>share(r));
     arm(B(''),()=>r.id,r.name,async id=>{try{r.del=1;await tx('readwrite',o=>o.put(r));undraw(id);runs=runs.filter(k=>k.id!==id);trash({t:'run',id,n:r.name});list()}catch{$('rmsg').textContent='La suppression n’a pas marché. Réessaie.';delete r.del}});li.append(b,i,w);u.append(li)}
   // les lignes d'avant : celles collées avec les points, et la trace GPX rose
   const old=(id,def,c0,segs,shown,hide,del)=>{const name=names[id]??def,color=cols[id]??c0;const s=stats({segs}),li=document.createElement('li'),b=document.createElement('b'),i=document.createElement('small'),w=document.createElement('div'),B=(t,f)=>{const k=document.createElement('button');k.textContent=t;k.onclick=f;w.append(k);return k};
@@ -325,12 +344,12 @@ if(solo&&navigator.geolocation){$('brec').hidden=false;$('brec').onclick=()=>{if
   let sure=0;$('rgo').onclick=()=>{if(!rec?.on){go();return}if(!sure){$('rgo').textContent='Sûr ? Appuie encore';sure=setTimeout(()=>{sure=0;recUi()},3000);return}clearTimeout(sure);sure=0;end()};$('rend').onclick=end;
   $('rlock').onclick=()=>{$('lock').hidden=false;panel('runs')};const un=()=>{clearTimeout(lockT);$('lock').classList.remove('h')};
   $('lock').onpointerdown=()=>{un();$('lock').classList.add('h');lockT=setTimeout(()=>{un();$('lock').hidden=true;dirty=true},2000)};$('lock').onpointerup=$('lock').onpointercancel=un;$('lock').oncontextmenu=e=>e.preventDefault();
-  $('rimp').onclick=()=>$('rfile').click();$('rfile').onchange=async()=>{const f=$('rfile').files[0];if(f)await importRun(f);$('rfile').value=''};
+  $('rimp').onclick=()=>$('rfile').click();$('rfile').onchange=async()=>{const f=$('rfile').files[0];if(f)await addFile(f);$('rfile').value=''};
   for(const k of['a','b']){const e=$('e'+k);e.oninput=()=>edSet(k,e.value);e.onchange=()=>edFly(k);for(const[n,v]of[['m',-1],['p',1]])$('e'+k+n).onclick=()=>{edSet(k,ed[k]+v*Math.max(1,Math.round(ed.P.length/500)));edFly(k)}}
   $('eok').onclick=edSave;$('en').onkeydown=e=>{if(e.key==='Enter')$('en').blur()};$('eno').onclick=edEnd;
   document.addEventListener('visibilitychange',()=>{if(!rec)return;if(document.hidden)saveRun(rec);else awake()});
   // un fichier ajouté par « Points » devient une run comme les autres (cacher, modifier, exporter), et l'ancienne trace rose aussi
-  $('gpx').onchange=async e=>{const f=e.target.files[0];if(f)await importRun(f);e.target.value='';if($('runs').hidden){list();panel('runs')}$('runs').scrollTop=0};
+  $('gpx').onchange=async e=>{const f=e.target.files[0];if(f)await addFile(f);e.target.value=''};$('sall').hidden=$('pshare').hidden=false;document.querySelector('label.f').firstChild.textContent='Ajouter un fichier reçu';
   const conv=async()=>{const e=oldGpx();if(!e)return;const r={id:'r'+Date.now().toString(36)+'g',name:e.g??'Trace GPX',at:Date.now(),color:0xff3d8b,segs:[e.o.map(q=>[q[0],q[1],null,0])]};await tx('readwrite',o=>o.put(r));store.set('jm-gpx',null);rename('l:gpx');track(null);return r};
   const g1=back.gpx;back.gpx=async e=>{if(g1(e)===false)return false;const r=await conv();if(r){runs.unshift(r);drawRun(r)}};
   conv().catch(()=>{}).then(()=>tx('readonly',o=>o.getAll())).then(a=>{const id=store.get('jm-rec',null);for(const r of a){if(r.del){if(!undo.some(e=>e.id===r.id))drop(r.id?{t:'run',id:r.id}:{});continue}if(r.id===id){rec=r;rec.on=0}else runs.push(r);drawRun(r)}runs.sort((x,y)=>y.at-x.at);list();recUi();if(rec){$('rmsg').textContent='L’app s’est fermée pendant ta run. Continue-la ou termine-la.';if($('runs').hidden)panel('runs')}}).catch(()=>$('rmsg').textContent='Je n’arrive pas à ouvrir tes runs. Ferme l’app et rouvre-la.')}
