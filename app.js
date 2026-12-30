@@ -191,7 +191,7 @@ if(solo){$('move').hidden=false;$('move').textContent='Coller mes points';$('mov
       const saved=keep()&&store.set('jm-trip',{ski:seg(d.trip?.ski),skidoo:seg(d.trip?.skidoo),base:(d.trip?.base??[]).filter(ok).map(q=>({id:q.id,name:String(q.name).slice(0,40),lat:+q.lat,lon:+q.lon,k:1}))});
       if(!saved)throw 1;store.set('jm-hide',[]);location.reload()}catch(e){$('gmsg').textContent=e===1?'Pas assez de place sur ce téléphone.':'Ce texte ne vient pas de Jacques Map. Recopie-le au complet.'}}}
 else $('move').hidden=false,$('move').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify({app:'jacques-map',points:mine.map(({id,name,lat,lon,at})=>({id,name,lat,lon,at})),trip}));$('gmsg').textContent='Copié. Ouvre la nouvelle Jacques Map, puis Points et « Coller mes points ».'}catch{$('gmsg').textContent='La copie n’a pas marché. Réessaie.'}};
-if(!trip)$('lski').hidden=$('lskidoo').hidden=true;
+for(const k of['ski','skidoo'])$('l'+k).hidden=!trip?.[k]?.length;
 
 // ---------- ma position ----------
 const DECL=14.7; // déclinaison magnétique à Boulder, début 2027 (WMM2025), vers l'est
@@ -268,8 +268,15 @@ function list(){const u=$('ritems');u.textContent='';for(const r of runs){const 
     i.textContent=`${n1(s.km)} km, ${Math.round(s.down)} m descendus, ${Math.round(s.up)} m montés, ${clock(s.sec)}`+(s.gap>60?`. Trou de ${clock(s.gap)} dans la trace`:'');w.className='rb';
     B('Voir',()=>{const q=r.segs[0]?.[0];if(r.hide){r.hide=0;saveRun(r);drawRun(r);list()}if(q){const[x,z]=toXZ(q[0],q[1]);if(inside(x,z)){panel('runs');fly(x,z)}else $('rmsg').textContent='Cette run est hors du secteur Boulder. Tu peux quand même l’exporter.'}});
     B(r.hide?'Afficher':'Cacher',()=>{r.hide=r.hide?0:1;saveRun(r);drawRun(r);list()});B('Modifier',()=>edit(r));B('Exporter',()=>share(r));
-    arm(B(''),()=>r.id,r.name,async id=>{try{await tx('readwrite',o=>o.delete(id));undraw(id);runs=runs.filter(k=>k.id!==id);list()}catch{$('rmsg').textContent='La suppression n’a pas marché. Réessaie.'}});li.append(b,i,w);u.append(li)}$('rnone').hidden=runs.length>0}
-if(solo&&navigator.geolocation){$('brec').hidden=false;$('brec').onclick=()=>panel('runs');$('runs').querySelector('.x').onclick=()=>panel('runs');
+    arm(B(''),()=>r.id,r.name,async id=>{try{await tx('readwrite',o=>o.delete(id));undraw(id);runs=runs.filter(k=>k.id!==id);list()}catch{$('rmsg').textContent='La suppression n’a pas marché. Réessaie.'}});li.append(b,i,w);u.append(li)}// les lignes d'avant : celles collées avec les points, et la trace GPX rose
+  const old=(name,color,segs,shown,hide,del)=>{const s=stats({segs}),li=document.createElement('li'),b=document.createElement('b'),i=document.createElement('small'),w=document.createElement('div'),B=(t,f)=>{const k=document.createElement('button');k.textContent=t;k.onclick=f;w.append(k);return k};
+    b.textContent=name;b.style.cssText='display:block;padding:4px 0 4px 10px;border-left:8px solid '+color;i.textContent=`${n1(s.km)} km, ${Math.round(s.down)} m descendus`;w.className='rb';
+    B('Voir',()=>{if(!shown)hide?.();const q=segs[0]?.[0];if(q){const[x,z]=toXZ(q[0],q[1]);if(inside(x,z)){panel('runs');fly(x,z)}}});if(hide)B(shown?'Cacher':'Afficher',()=>{hide();list()});
+    arm(B(''),()=>0,name,()=>{if(del()===false)$('rmsg').textContent='La suppression n’a pas marché. Réessaie.';list()});li.append(b,i,w);u.append(li)};
+  for(const[k,name,c]of[['ski','Descente en ski','#ff2f86'],['skidoo','Trajets en skidoo','#1668e3']])if(trip?.[k]?.length)old(name,c,trip[k],lay[k],()=>setLay(k,lay[k]?0:1),()=>{const was=trip[k];trip[k]=[];if(!store.set('jm-trip',trip)){trip[k]=was;return false}for(const l of run[k]){scene.remove(l);l.geometry.dispose()}run[k]=[];$('l'+k).hidden=true;dirty=true});
+  const g=line&&store.get('jm-gpx',null);if(g)old('Trace GPX','#ff3d8b',[g],1,null,()=>$('nogpx').onclick());
+  $('rnone').hidden=u.children.length>0}
+if(solo&&navigator.geolocation){$('brec').hidden=false;$('brec').onclick=()=>{if(!ed)list();panel('runs')};$('runs').querySelector('.x').onclick=()=>panel('runs');
   let sure=0;$('rgo').onclick=()=>{if(!rec?.on){go();return}if(!sure){$('rgo').textContent='Sûr ? Appuie encore';sure=setTimeout(()=>{sure=0;recUi()},3000);return}clearTimeout(sure);sure=0;end()};$('rend').onclick=end;
   $('rlock').onclick=()=>{$('lock').hidden=false;panel('runs')};const un=()=>{clearTimeout(lockT);$('lock').classList.remove('h')};
   $('lock').onpointerdown=()=>{un();$('lock').classList.add('h');lockT=setTimeout(()=>{un();$('lock').hidden=true;dirty=true},2000)};$('lock').onpointerup=$('lock').onpointercancel=un;$('lock').oncontextmenu=e=>e.preventDefault();
