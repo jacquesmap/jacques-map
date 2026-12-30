@@ -140,9 +140,12 @@ $('gpx').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)re
   const x=new DOMParser().parseFromString(await f.text(),'text/xml'),raw=[...x.querySelectorAll('trkpt,rtept')].map(p=>[+p.getAttribute('lat'),+p.getAttribute('lon')]).filter(p=>isFinite(p[0])&&isFinite(p[1]));
   if(raw.length<2){$('gmsg').textContent='Je ne trouve pas de trace dans ce fichier.';return}
   const o=[raw[0]];let km=0;for(let i=1;i<raw.length;i++){km+=dist(raw[i-1],raw[i]);if(dist(o.at(-1),raw[i])>8)o.push(raw[i])}
-  if(track(o)){rename('l:gpx');const ok=store.set('jm-gpx',o);$('gmsg').textContent='Trace affichée : '+(km/1000).toFixed(1).replace('.',',')+' km.'+(ok?'':' Trop grosse pour être gardée après fermeture.')}else{track(null);$('gmsg').textContent='Cette trace est hors du secteur Boulder.'}};
+  if(track(o)){back();rename('l:gpx');const ok=store.set('jm-gpx',o);$('gmsg').textContent='Trace affichée : '+(km/1000).toFixed(1).replace('.',',')+' km.'+(ok?'':' Trop grosse pour être gardée après fermeture.')}else{track(null);$('gmsg').textContent='Cette trace est hors du secteur Boulder.'}};
 document.querySelector('label.f').onkeydown=e=>{if(e.key==='Enter'||e.key===' ')$('gpx').click()};
-$('nogpx').onclick=()=>{rename('l:gpx');track(null);store.set('jm-gpx',null);$('gmsg').textContent=''};
+// la dernière trace retirée reste sur le téléphone, avec son nom, pour pouvoir la remettre
+const back=()=>$('regpx').hidden=!!line||!store.get('jm-gpx-old',null);
+$('nogpx').onclick=()=>{const o=store.get('jm-gpx',null);store.set('jm-gpx',null);const kept=o&&store.set('jm-gpx-old',{o,n:names['l:gpx']});rename('l:gpx');track(null);back();$('gmsg').textContent=kept?'Trace retirée. Tu peux la remettre.':''};
+$('regpx').onclick=()=>{const k=store.get('jm-gpx-old',null);if(!k)return;if(!track(k.o)){$('gmsg').textContent='Je ne peux pas remettre cette trace.';return}store.set('jm-gpx-old',null);const ok=store.set('jm-gpx',k.o);if(k.n)rename('l:gpx',k.n);back();$('gmsg').textContent=ok?'Trace remise.':'Trace remise, mais trop grosse pour être gardée après fermeture.'};
 
 // ---------- couches ----------
 const LEG={1:['Pente',[['0-10','#2f8fee'],['10-25','#35b562'],['25-30','#fddb29'],['30-35','#f78014'],['35-40','#de2121','#fff'],['40-45','#7a2ba6','#fff'],['45+','#291a4d','#fff']],'En degrés, moyenne sur environ 60 m. Les petites falaises ne paraissent pas. Bleu et vert : la pente est douce ici, mais une avalanche peut venir d’en haut.'],
@@ -309,7 +312,7 @@ function frame(now){requestAnimationFrame(frame);if(!$('lock').hidden)return;
   drawMe();
   $('north').firstElementChild.style.transform=`rotate(${C.getAzimuthalAngle()}rad)`;
 }
-setOv(store.get('jm-ov',0));for(const k of['cont','ski','skidoo','pts'])setLay(k,lay[k]);setBg(bg);const g0=store.get('jm-gpx',null);if(g0)track(g0);draw();
+setOv(store.get('jm-ov',0));for(const k of['cont','ski','skidoo','pts'])setLay(k,lay[k]);setBg(bg);const g0=store.get('jm-gpx',null);if(g0)track(g0);back();draw();
 requestAnimationFrame(frame);bar(100,'C’est parti !');
 self.jm={cam,C,hit,terrain,toXZ,toLL,R,redraw:()=>dirty=true};
 setTimeout(()=>{$('splash').style.opacity=0;setTimeout(()=>$('splash').remove(),500)},400);
