@@ -101,7 +101,7 @@ const ink=c=>{const[r,g,b]=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16));return r*
 function swatch(box,now,pick,list=COL){box.textContent='';for(const[c,n]of list){const b=document.createElement('button');b.type='button';b.style.background=c;b.setAttribute('aria-label',n);b.ariaPressed=String(c===now);b.onclick=()=>{if(pick(c)===false)return;for(const k of box.children)k.ariaPressed=String(k===b)};box.append(b)}}
 let mine=store.get('jm-pts',[]),db=null,sel=null;
 let gone=store.get('jm-hide',[]);const all=()=>[...base.filter(p=>!gone.includes(p.id)),...mine];
-const pins=new Map();
+const pins=new Map();let undo=store.get('jm-undo',[]),fresh=0;
 const lay={cont:1,ski:1,skidoo:1,pts:1,...store.get('jm-lay',{})};
 function draw(){
   const ids=new Set(all().map(p=>p.id));if(sel&&!sel.id)ids.add('_');
@@ -113,7 +113,7 @@ function draw(){
   }
   const ul=$('items');ul.textContent='';
   for(const p of all()){const li=document.createElement('li'),b=document.createElement('button'),s=document.createElement('small'),[x,z]=toXZ(p.lat,p.lon);
-    b.textContent=p.name;s.textContent=Math.round(hAt(x,z)).toLocaleString('fr-CA')+' m · '+p.lat.toFixed(4)+', '+p.lon.toFixed(4);b.append(s);b.onclick=()=>{open({...p});fly(x,z)};li.append(b);
+    b.textContent=p.name;s.textContent=Math.round(hAt(x,z)).toLocaleString('fr-CA')+' m · '+p.lat.toFixed(4)+', '+p.lon.toFixed(4)+(shots.get(p.id)?' · '+shots.get(p.id)+(shots.get(p.id)>1?' photos':' photo'):'');b.append(s);b.onclick=()=>{open({...p});fly(x,z)};li.append(b);
     const m=document.createElement('button'),d=document.createElement('button');m.textContent='Modifier';m.setAttribute('aria-label','Modifier '+p.name);m.onclick=()=>{open({...p});fly(x,z);$('pname').focus();$('pname').select()};arm(d,()=>p.id,p.name);li.append(m,d);
     ul.append(li)}
   dirty=true;
@@ -123,13 +123,33 @@ const push=async p=>{if(!db)return;try{await db.doc('points/'+p.id).set({name:p.
 // deux touches pour supprimer, pour éviter les accidents
 function arm(d,id,name,act=remove){let t=0;const rest=()=>{clearTimeout(t);t=0;d.textContent='Supprimer'};rest();d.style.color='#b3221a';if(name)d.setAttribute('aria-label','Supprimer '+name);
   d.onclick=()=>{if(!t){d.textContent='Sûr ?';t=setTimeout(rest,3000);return}rest();act(id())};return rest}
+// ---------- base du téléphone : runs et photos ----------
+const idb=solo?new Promise((ok,no)=>{const r=indexedDB.open('jacques-map',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('runs'))d.createObjectStore('runs',{keyPath:'id'});if(!d.objectStoreNames.contains('photos'))d.createObjectStore('photos',{keyPath:'id'}).createIndex('pid','pid')};r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();ok(r.result)};r.onerror=()=>no(r.error)}):null;idb?.catch(()=>{});
+const tx=async(m,f,n='runs')=>{const d=await idb;return new Promise((ok,no)=>{const t=d.transaction(n,m),q=f(t.objectStore(n));t.oncomplete=()=>ok(q?.result);t.onerror=t.onabort=()=>no(t.error)})};
+// ---------- photos d'un point ----------
+const shots=new Map(),px=(m,f)=>tx(m,f,'photos'),dropShots=pid=>px('readwrite',o=>{const q=o.index('pid').openCursor(pid);q.onsuccess=()=>{const c=q.result;if(c){c.delete();c.continue()}}}).catch(()=>{});
+let urls=[],shown=null;
+const ofPt=async pid=>(await px('readonly',o=>o.index('pid').getAll(pid))).filter(f=>!f.del).sort((a,b)=>a.at-b.at),blobOf=f=>new Blob([f.data],{type:'image/jpeg'});
+async function gallery(){const id=sel?.id,box=$('pshots');$('pphoto').hidden=!solo||!id;if(!solo||!id)return;let L;try{L=await ofPt(id)}catch{$('pmsg').textContent='Je n’arrive pas à ouvrir tes photos. Ferme l’app et rouvre-la.';return}
+  if(sel?.id!==id)return;for(const u of urls)URL.revokeObjectURL(u);urls=[];box.textContent='';box.hidden=!L.length;L.forEach((f,i)=>{const b=document.createElement('button'),m=document.createElement('img');b.type='button';b.setAttribute('aria-label','Voir la photo '+(i+1));m.alt='';m.src=URL.createObjectURL(blobOf(f));urls.push(m.src);b.onclick=()=>{shown=f;$('vimg').src=m.src;calmShot();$('viewer').hidden=false};b.append(m);box.append(b)});
+  if((shots.get(id)??0)!==L.length){shots.set(id,L.length);draw()}}
+// réduite à 1600 px pour ne pas remplir le téléphone ; la position cachée dans la photo est enlevée au passage
+async function shrink(f){const u=URL.createObjectURL(f);try{const m=new Image();m.src=u;await m.decode();const k=Math.min(1,1600/Math.max(m.naturalWidth,m.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(m.naturalWidth*k);c.height=Math.round(m.naturalHeight*k);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(m,0,0,c.width,c.height);const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.82));c.width=c.height=0;if(!b)throw 0;return await b.arrayBuffer()}finally{URL.revokeObjectURL(u)}}
+async function addShots(files){const id=sel?.id;if(!id||!files.length)return;$('pmsg').textContent='J’ajoute la photo…';let bad=0,full=0;for(const f of files){let data;try{data=await shrink(f)}catch{bad++;continue}try{await px('readwrite',o=>o.put({id:'f'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),pid:id,at:Date.now(),data}))}catch{full=1;break}}
+  if(sel?.id===id)$('pmsg').textContent=full?'Pas assez de place sur le téléphone pour garder cette photo.':bad?'Je ne peux pas lire ce fichier comme une photo.':'';await gallery()}
+for(const k of['pcam','ppick']){const e=$(k+'f');$(k).onclick=()=>e.click();e.onchange=async()=>{const L=[...e.files];await addShots(L);e.value=''}}
+$('vx').onclick=()=>{$('viewer').hidden=true;$('vimg').removeAttribute('src');shown=null};
+const calmShot=arm($('vdel'),()=>shown,'la photo',async f=>{if(!f)return;try{await px('readwrite',o=>o.put({...f,del:1}));trash({t:'photo',id:f.id,pid:f.pid,n:'une photo'});$('vx').onclick();gallery()}catch{$('vdel').textContent='Réessaie'}});
+if(solo)px('readonly',o=>o.getAll()).then(L=>{for(const f of L)if(f.del){if(!undo.some(e=>e.id===f.id))drop({t:'photo',id:f.id})}else shots.set(f.pid,(shots.get(f.pid)??0)+1);draw()}).catch(()=>{});
+
 // ---------- revenir en arrière ----------
 // Les 10 dernières choses effacées restent sur le téléphone, même après fermeture. Une run effacée reste dans sa base, marquée r.del.
-let undo=store.get('jm-undo',[]),fresh=0;const back={},drop=e=>{if(e.t==='run')tx('readwrite',o=>o.delete(e.id)).catch(()=>{})};
+const back={},drop=e=>{if(!solo)return;if(e.t==='photo')px('readwrite',o=>o.delete(e.id)).catch(()=>{});if(e.t==='pt'||e.t==='base')dropShots(e.p?.id??e.id);if(e.t==='run')tx('readwrite',o=>o.delete(e.id)).catch(()=>{})};
 const undoUi=()=>{const e=undo.at(-1);$('undo').hidden=!e||!(fresh||!$('list').hidden||!$('runs').hidden&&$('edit').hidden);if(e)$('umsg').textContent='Effacé : '+e.n};
 const trash=e=>{undo.push(e);while(undo.length>10)drop(undo.shift());let ok;while(!(ok=store.set('jm-undo',undo))&&undo.length>1)drop(undo.shift());if(!ok)undo=[];clearTimeout(fresh);fresh=setTimeout(()=>{fresh=0;undoUi()},15000);undoUi();return ok};
 $('ugo').onclick=async()=>{const e=undo.at(-1);if(!e)return;$('ugo').disabled=true;let ok=false;try{ok=await back[e.t](e)}catch{}$('ugo').disabled=false;if(ok===false){$('umsg').textContent='Je n’ai pas pu remettre : '+e.n;return}
   undo=undo.filter(k=>k!==e);store.set('jm-undo',undo);clearTimeout(fresh);fresh=undo.length?setTimeout(()=>{fresh=0;undoUi()},15000):0;draw();if(solo)list();undoUi()};
+back.photo=async e=>{const f=await px('readonly',o=>o.get(e.id));if(!f)return false;delete f.del;await px('readwrite',o=>o.put(f));shots.set(f.pid,(shots.get(f.pid)??0)+1);if(sel?.id===f.pid)gallery()};
 back.base=e=>{gone=gone.filter(i=>i!==e.id);return store.set('jm-hide',gone)};
 back.pt=e=>{const p={...e.p,sent:0};store.set('jm-del',store.get('jm-del',[]).filter(i=>i!==p.id));mine=[...mine.filter(q=>q.id!==p.id),p].sort((a,b)=>(a.at||0)-(b.at||0));if(!keep()){mine=mine.filter(q=>q!==p);return false}push(p)};
 function remove(id){const it=all().find(p=>p.id===id);if(!it)return;trash(it.k?{t:'base',id,n:it.name}:{t:'pt',p:it,n:it.name});if(it.k){gone.push(id);store.set('jm-hide',gone);if(sel?.id===id)close();else draw();return}
@@ -137,13 +157,13 @@ function remove(id){const it=all().find(p=>p.id===id);if(!it)return;trash(it.k?{
 function open(p){sel=p;const[x,z]=toXZ(p.lat,p.lon),t=terrain(x,z);
   $('iname').textContent=p.name||'Cet endroit';$('icoord').textContent=p.lat.toFixed(5)+', '+p.lon.toFixed(5);
   $('ialt').textContent=Math.round(t.alt).toLocaleString('fr-CA')+' m';$('isl').textContent=Math.round(t.slope)+'°';$('ias').textContent=t.dir;
-  $('save').hidden=!p.id;$('hint').hidden=!!p.id;$('del').hidden=!p.id;calmDel();$('pcol').hidden=!p.id;if(p.id)swatch($('pcol'),cols[p.id]??(p.k?'#e2362b':'#ffffff'),c=>{if(!recol(p.id,c)){$('iname').textContent='Le téléphone refuse d’enregistrer';return false}draw()});$('pname').value=p.name||'';$('info').hidden=false;$('list').hidden=$('lays').hidden=$('runs').hidden=true;$('bpts').ariaPressed=$('blay').ariaPressed=$('brec').ariaPressed='false';undoUi();draw()}
+  $('save').hidden=!p.id;$('hint').hidden=!!p.id;$('del').hidden=!p.id;calmDel();$('pmsg').textContent='';$('pshots').textContent='';$('pshots').hidden=true;gallery();$('pcol').hidden=!p.id;if(p.id)swatch($('pcol'),cols[p.id]??(p.k?'#e2362b':'#ffffff'),c=>{if(!recol(p.id,c)){$('iname').textContent='Le téléphone refuse d’enregistrer';return false}draw()});$('pname').value=p.name||'';$('info').hidden=false;$('list').hidden=$('lays').hidden=$('runs').hidden=true;$('bpts').ariaPressed=$('blay').ariaPressed=$('brec').ariaPressed='false';undoUi();draw()}
 function close(){sel=null;$('info').hidden=true;draw()}
 const calmDel=arm($('del'),()=>sel?.id);$('info').querySelector('.x').onclick=close;
 $('save').onsubmit=e=>{e.preventDefault();const k=base.find(q=>q.id===sel?.id);if(k){const n=$('pname').value.trim();$('pname').blur();if(n){k.name=n;if(!rename(k.id,n)){$('iname').textContent='Le téléphone refuse d’enregistrer';return}}close();return}const p=mine.find(q=>q.id===sel?.id);if(!p)return;p.name=$('pname').value.trim()||p.name;p.sent=0;keep();push(p);$('pname').blur();close()};
 function add(lat,lon){const p={id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:'Spot '+(mine.length+1),lat,lon,at:Date.now()};mine.push(p);if(!lay.pts)$('lpts').click();if(!keep())$('sync').textContent='Ce téléphone refuse de garder les points.';push(p);open({...p});$('pname').select()}
 const panel=n=>{for(const[q,b]of[['list','bpts'],['lays','blay'],['runs','brec']]){const o=q===n&&$(q).hidden;$(q).hidden=!o;$(b).ariaPressed=String(o)}if(sel){sel=null;draw()}$('info').hidden=true;undoUi()};
-$('bpts').onclick=()=>panel('list');$('blay').onclick=()=>panel('lays');$('lays').querySelector('.x').onclick=()=>panel('lays');
+$('bpts').onclick=()=>panel('list');$('blay').onclick=()=>{panel('lays');if(solo&&!$('lays').hidden)space()};$('lays').querySelector('.x').onclick=()=>panel('lays');
 $('list').querySelector('.x').onclick=()=>panel('list');
 
 // ---------- trace GPX ----------
@@ -236,8 +256,6 @@ function drawMe(){if(!me)return;const p=v.copy(me.v).project(cam),x=(p.x+1)/2*in
 
 // ---------- mes runs ----------
 // Gardées sur le téléphone (IndexedDB). Une run = des segments de [lat, lon, altitude GPS, heure en s] ; un trou du GPS ouvre un nouveau segment.
-const idb=solo?new Promise((ok,no)=>{const r=indexedDB.open('jacques-map',1);r.onupgradeneeded=()=>r.result.createObjectStore('runs',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}):null;idb?.catch(()=>{});
-const tx=async(m,f)=>{const d=await idb;return new Promise((ok,no)=>{const t=d.transaction('runs',m),q=f(t.objectStore('runs'));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error)})};
 const saveRun=r=>tx('readwrite',o=>o.put(r)).then(()=>true,()=>{$('rmsg').textContent='Le téléphone refuse d’enregistrer. Libère de l’espace.';return false});
 const PAL=[0xff7a00,0x8a2be2,0x00a878,0xe2362b,0x0097c4,0xc2185b],hex=c=>'#'+c.toString(16).padStart(6,'0');
 let runs=[],rec=null,drawn=0,lockT=0,wake=null;const rl=new Map();
@@ -319,6 +337,11 @@ if(solo&&navigator.geolocation){$('brec').hidden=false;$('brec').onclick=()=>{if
 
 back.line=e=>{if(!trip)return false;const had=trip[e.k];undo=undo.filter(q=>q!==e);store.set('jm-undo',undo);trip[e.k]=e.segs;if(!store.set('jm-trip',trip)){trip[e.k]=had;undo.push(e);store.set('jm-undo',undo);return false}for(const l of run[e.k]){scene.remove(l);l.geometry.dispose()}run[e.k]=[];mkLine(e.k);$('l'+e.k).hidden=false;setLay(e.k,1)};
 back.run=async e=>{const r=await tx('readonly',o=>o.get(e.id));if(!r)return false;delete r.del;if(!await saveRun(r))return false;runs=[...runs.filter(k=>k.id!==r.id),r].sort((x,y)=>y.at-x.at);drawRun(r)};
+
+// espace pris sur le téléphone : l'iPhone ne le montre pas pour un raccourci
+async function space(){try{let map=0,ph=0,rest=0;for(const n of await caches.keys())if(n.startsWith('jm-')){const c=await caches.open(n);for(const q of await c.keys())map+=(await(await c.match(q,{ignoreVary:true})).blob()).size}
+    for(const f of await px('readonly',o=>o.getAll()))ph+=f.data.byteLength;rest+=JSON.stringify(await tx('readonly',o=>o.getAll())).length;for(const k of Object.keys(localStorage))if(k.startsWith('jm-'))rest+=2*localStorage[k].length;
+    const mo=v=>v<1e5?'moins de 0,1 Mo':v<1e9?n1(v/1e6)+' Mo':n1(v/1e9)+' Go';$('lsize').textContent=`Espace utilisé : ${mo(map+ph+rest)}. Carte ${mo(map)}, photos ${ph?mo(ph):'aucune'}, points et runs ${mo(rest)}.`;$('lsize').hidden=false}catch{$('lsize').hidden=true}}
 
 // ---------- hors ligne ----------
 if(solo){const o=$('off'),pill=$('offb'),saw=m=>{o.hidden=false;o.textContent=m;pill.hidden=!m};let hush=0;
