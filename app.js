@@ -90,6 +90,8 @@ const solo=self===top;
 const trip=solo?store.get('jm-trip',null):(await import('./sortie.js')).default;
 // ---------- points ----------
 const base=trip?.base??[];
+// noms changés pour ce qui vient de la sortie (points rouges, lignes, trace GPX)
+const names=store.get('jm-names',{}),rename=(id,n)=>{if(n)names[id]=n;else delete names[id];return store.set('jm-names',names)};for(const p of base)p.name=names[p.id]??p.name;
 let mine=store.get('jm-pts',[]),db=null,sel=null;
 let gone=store.get('jm-hide',[]);const all=()=>[...base.filter(p=>!gone.includes(p.id)),...mine];
 const pins=new Map();
@@ -105,7 +107,7 @@ function draw(){
   const ul=$('items');ul.textContent='';
   for(const p of all()){const li=document.createElement('li'),b=document.createElement('button'),s=document.createElement('small'),[x,z]=toXZ(p.lat,p.lon);
     b.textContent=p.name;s.textContent=Math.round(hAt(x,z)).toLocaleString('fr-CA')+' m · '+p.lat.toFixed(4)+', '+p.lon.toFixed(4);b.append(s);b.onclick=()=>{open({...p});fly(x,z)};li.append(b);
-    const d=document.createElement('button');arm(d,()=>p.id,p.name);li.append(d);
+    const m=document.createElement('button'),d=document.createElement('button');m.textContent='Modifier';m.setAttribute('aria-label','Modifier '+p.name);m.onclick=()=>{open({...p});fly(x,z);$('pname').focus();$('pname').select()};arm(d,()=>p.id,p.name);li.append(m,d);
     ul.append(li)}
   dirty=true;
 }
@@ -119,10 +121,10 @@ function remove(id){if(base.some(p=>p.id===id)){gone.push(id);store.set('jm-hide
 function open(p){sel=p;const[x,z]=toXZ(p.lat,p.lon),t=terrain(x,z);
   $('iname').textContent=p.name||'Cet endroit';$('icoord').textContent=p.lat.toFixed(5)+', '+p.lon.toFixed(5);
   $('ialt').textContent=Math.round(t.alt).toLocaleString('fr-CA')+' m';$('isl').textContent=Math.round(t.slope)+'°';$('ias').textContent=t.dir;
-  $('save').hidden=!p.id||!!p.k;$('hint').hidden=!!p.id;$('del').hidden=!p.id;calmDel();$('pname').value=p.name||'';$('info').hidden=false;$('list').hidden=$('lays').hidden=$('runs').hidden=true;$('bpts').ariaPressed=$('blay').ariaPressed=$('brec').ariaPressed='false';draw()}
+  $('save').hidden=!p.id;$('hint').hidden=!!p.id;$('del').hidden=!p.id;calmDel();$('pname').value=p.name||'';$('info').hidden=false;$('list').hidden=$('lays').hidden=$('runs').hidden=true;$('bpts').ariaPressed=$('blay').ariaPressed=$('brec').ariaPressed='false';draw()}
 function close(){sel=null;$('info').hidden=true;draw()}
 const calmDel=arm($('del'),()=>sel?.id);$('info').querySelector('.x').onclick=close;
-$('save').onsubmit=e=>{e.preventDefault();const p=mine.find(q=>q.id===sel?.id);if(!p)return;p.name=$('pname').value.trim()||p.name;p.sent=0;keep();push(p);$('pname').blur();close()};
+$('save').onsubmit=e=>{e.preventDefault();const k=base.find(q=>q.id===sel?.id);if(k){const n=$('pname').value.trim();$('pname').blur();if(n){k.name=n;if(!rename(k.id,n)){$('iname').textContent='Le téléphone refuse d’enregistrer';return}}close();return}const p=mine.find(q=>q.id===sel?.id);if(!p)return;p.name=$('pname').value.trim()||p.name;p.sent=0;keep();push(p);$('pname').blur();close()};
 function add(lat,lon){const p={id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:'Spot '+(mine.length+1),lat,lon,at:Date.now()};mine.push(p);if(!lay.pts)$('lpts').click();if(!keep())$('sync').textContent='Ce téléphone refuse de garder les points.';push(p);open({...p});$('pname').select()}
 const panel=n=>{for(const[q,b]of[['list','bpts'],['lays','blay'],['runs','brec']]){const o=q===n&&$(q).hidden;$(q).hidden=!o;$(b).ariaPressed=String(o)}if(sel){sel=null;draw()}$('info').hidden=true};
 $('bpts').onclick=()=>panel('list');$('blay').onclick=()=>panel('lays');$('lays').querySelector('.x').onclick=()=>panel('lays');
@@ -138,9 +140,9 @@ $('gpx').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)re
   const x=new DOMParser().parseFromString(await f.text(),'text/xml'),raw=[...x.querySelectorAll('trkpt,rtept')].map(p=>[+p.getAttribute('lat'),+p.getAttribute('lon')]).filter(p=>isFinite(p[0])&&isFinite(p[1]));
   if(raw.length<2){$('gmsg').textContent='Je ne trouve pas de trace dans ce fichier.';return}
   const o=[raw[0]];let km=0;for(let i=1;i<raw.length;i++){km+=dist(raw[i-1],raw[i]);if(dist(o.at(-1),raw[i])>8)o.push(raw[i])}
-  if(track(o)){const ok=store.set('jm-gpx',o);$('gmsg').textContent='Trace affichée : '+(km/1000).toFixed(1).replace('.',',')+' km.'+(ok?'':' Trop grosse pour être gardée après fermeture.')}else{track(null);$('gmsg').textContent='Cette trace est hors du secteur Boulder.'}};
+  if(track(o)){rename('l:gpx');const ok=store.set('jm-gpx',o);$('gmsg').textContent='Trace affichée : '+(km/1000).toFixed(1).replace('.',',')+' km.'+(ok?'':' Trop grosse pour être gardée après fermeture.')}else{track(null);$('gmsg').textContent='Cette trace est hors du secteur Boulder.'}};
 document.querySelector('label.f').onkeydown=e=>{if(e.key==='Enter'||e.key===' ')$('gpx').click()};
-$('nogpx').onclick=()=>{track(null);store.set('jm-gpx',null);$('gmsg').textContent=''};
+$('nogpx').onclick=()=>{rename('l:gpx');track(null);store.set('jm-gpx',null);$('gmsg').textContent=''};
 
 // ---------- couches ----------
 const LEG={1:['Pente',[['25°','#fddb29'],['30°','#f78014'],['35°','#de2121','#fff'],['40°','#7a2ba6','#fff'],['45°+','#291a4d','#fff']],'Pente moyenne sur environ 60 m. Les petites falaises et les ruptures courtes ne paraissent pas.'],
@@ -189,9 +191,9 @@ if(solo){$('move').hidden=false;$('move').textContent='Coller mes points';$('mov
       const ok=q=>isFinite(q?.lat)&&isFinite(q?.lon)&&typeof q.id==='string',seg=a=>Array.isArray(a)?a.filter(g=>Array.isArray(g)&&g.every(c=>isFinite(c?.[0])&&isFinite(c?.[1]))):[];
       const add=d.points.filter(ok).map(q=>({id:q.id,name:String(q.name).slice(0,40),lat:+q.lat,lon:+q.lon,at:+q.at||0}));mine=[...mine.filter(m=>!add.some(q=>q.id===m.id)),...add];
       const saved=keep()&&store.set('jm-trip',{ski:seg(d.trip?.ski),skidoo:seg(d.trip?.skidoo),base:(d.trip?.base??[]).filter(ok).map(q=>({id:q.id,name:String(q.name).slice(0,40),lat:+q.lat,lon:+q.lon,k:1}))});
-      if(!saved)throw 1;store.set('jm-hide',[]);location.reload()}catch(e){$('gmsg').textContent=e===1?'Pas assez de place sur ce téléphone.':'Ce texte ne vient pas de Jacques Map. Recopie-le au complet.'}}}
+      if(!saved)throw 1;store.set('jm-hide',[]);store.set('jm-names',{});location.reload()}catch(e){$('gmsg').textContent=e===1?'Pas assez de place sur ce téléphone.':'Ce texte ne vient pas de Jacques Map. Recopie-le au complet.'}}}
 else $('move').hidden=false,$('move').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify({app:'jacques-map',points:mine.map(({id,name,lat,lon,at})=>({id,name,lat,lon,at})),trip}));$('gmsg').textContent='Copié. Ouvre la nouvelle Jacques Map, puis Points et « Coller mes points ».'}catch{$('gmsg').textContent='La copie n’a pas marché. Réessaie.'}};
-for(const k of['ski','skidoo'])$('l'+k).hidden=!trip?.[k]?.length;
+for(const k of['ski','skidoo'])$('l'+k).hidden=!trip?.[k]?.length;const lineNames=()=>{for(const k of['ski','skidoo'])if(names['l:'+k])$('l'+k).querySelector('b').textContent=names['l:'+k]};lineNames();
 
 // ---------- ma position ----------
 const DECL=14.7; // déclinaison magnétique à Boulder, début 2027 (WMM2025), vers l'est
@@ -254,27 +256,32 @@ const edSet=(k,v)=>{if(!ed)return;v=Math.round(+v);if(k==='a')ed.a=Math.max(0,Ma
 // vue presque d'en haut, le point au-dessus du panneau
 const edLook=(x,z)=>{const f=C.target.clone().sub(cam.position).setY(0);f.lengthSq()>1?f.normalize():f.set(0,0,-1);const t=new T.Vector3(x,0,z).addScaledVector(f,-520);t.y=hAt(x,z);look(t.clone().addScaledVector(f,-900).add(new T.Vector3(0,2300,0)),t)};
 const edFly=k=>{if(!ed)return;const q=ed.P[ed[k]],[x,z]=toXZ(q[0],q[1]);if(inside(x,z))edLook(x,z);else $('est').textContent+=' Ce bout est hors de la carte.'};
-function edit(r){const F=r.full??r.segs,P=F.flat();if(P.length<3){$('rmsg').textContent='Cette run est trop courte pour être coupée.';return}ed={r,F,P,a:r.trim?.[0]??0,b:r.trim?.[1]??P.length-1};for(const k of['ea','eb'])$(k).max=P.length-1;$('edit').hidden=false;$('rmain').hidden=true;$('runs').scrollTop=0;edDraw();edFly('b')}
-function edEnd(){if(!ed)return;const r=ed.r;ed=null;undraw('_a');undraw('_b');drawRun(r);$('edit').hidden=true;$('rmain').hidden=false;list()}
-async function edSave(){const{r,F,P,a,b}=ed,old=[r.segs,r.full,r.trim],all=!a&&b===P.length-1;r.segs=all?F:cutSegs(F,a,b);if(all){delete r.full;delete r.trim}else{r.full=F;r.trim=[a,b]}
-  if(await saveRun(r))$('rmsg').textContent=all?'Run gardée au complet.':'Run coupée. Le bout enlevé reste récupérable dans Modifier.';else[r.segs,r.full,r.trim]=old;edEnd()}
+const edOpen=(name,trim)=>{$('en').value=name;$('etrim').hidden=!trim;$('emsg').textContent='';$('edit').hidden=false;$('rmain').hidden=true;$('runs').scrollTop=0};
+function edit(r){const F=r.full??r.segs,P=F.flat(),trim=P.length>2;ed={r,F,P,trim,a:r.trim?.[0]??0,b:r.trim?.[1]??P.length-1};edOpen(r.name,trim);if(trim){for(const k of['ea','eb'])$(k).max=P.length-1;edDraw();edFly('b')}}
+const editName=(name,save)=>{ed={save};edOpen(name,false);$('en').focus();$('en').select()};
+function edEnd(){if(!ed)return;const r=ed.r;ed=null;$('en').blur();if(r){undraw('_a');undraw('_b');drawRun(r)}$('edit').hidden=true;$('rmain').hidden=false;list()}
+async function edSave(){if(!ed)return;const n=$('en').value.trim(),no=()=>$('emsg').textContent='Le téléphone refuse d’enregistrer. Libère de l’espace.';if(ed.save){if(n&&ed.save(n)===false){no();return}$('rmsg').textContent='';edEnd();return}
+  const{r,F,P,a,b,trim}=ed,old=[r.name,r.segs,r.full,r.trim],was=old[3]??[0,P.length-1],moved=trim&&(a!==was[0]||b!==was[1]),all=!a&&b===P.length-1;r.name=n||r.name;
+  if(moved){r.segs=all?F:cutSegs(F,a,b);if(all){delete r.full;delete r.trim}else{r.full=F;r.trim=[a,b]}}
+  if(!await saveRun(r)){[r.name,r.segs,r.full,r.trim]=old;no();return}
+  $('rmsg').textContent=!moved?'':all?'Run gardée au complet.':'Run coupée. Le bout enlevé reste récupérable dans Modifier.';edEnd()}
 async function importRun(f){try{const d=new DOMParser().parseFromString(await f.text(),'text/xml'),segs=[];for(const t of d.getElementsByTagNameNS('*','trkseg')){let g=[];for(const e of t.getElementsByTagNameNS('*','trkpt')){const v=n=>e.getElementsByTagNameNS('*',n)[0]?.textContent,la=+e.getAttribute('lat'),lo=+e.getAttribute('lon'),el=v('ele'),ti=Date.parse(v('time')??'')/1000;if(!isFinite(la)||!isFinite(lo)||!la)continue;
       const q=[+la.toFixed(6),+lo.toFixed(6),el!=null&&isFinite(+el)?Math.round(+el):null,Math.round(ti)||0],l=g.at(-1);if(l&&q[3]-l[3]>60&&dist(l,q)>60){segs.push(g);g=[]}g.push(q)}if(g.length)segs.push(g)}
     if(segs.flat().length<2)throw 1;const nm=[...d.getElementsByTagNameNS('*','trk')][0]?.getElementsByTagNameNS('*','name')[0]?.textContent?.trim(),at=segs[0][0][3]*1000||Date.now();
     const r={id:'r'+Date.now().toString(36),name:(nm||'Run importée').slice(0,40),at,color:PAL[runs.length%PAL.length],segs};if(!await saveRun(r))return;runs.push(r);runs.sort((x,y)=>y.at-x.at);drawRun(r);list();$('rmsg').textContent='Run importée. Appuie sur Modifier pour couper le début ou la fin.'}
   catch{$('rmsg').textContent='Je ne peux pas lire ce fichier. Il me faut un fichier .gpx avec une trace.'}}
-function list(){const u=$('ritems');u.textContent='';for(const r of runs){const s=stats(r),li=document.createElement('li'),b=document.createElement('input'),i=document.createElement('small'),w=document.createElement('div'),B=(t,f)=>{const k=document.createElement('button');k.textContent=t;k.onclick=f;w.append(k);return k};
-    b.value=r.name;b.maxLength=40;b.setAttribute('aria-label','Nom de la run');b.style.borderLeft='8px solid '+hex(r.color);b.onchange=()=>{r.name=b.value.trim()||r.name;b.value=r.name;saveRun(r)};b.onkeydown=e=>e.key==='Enter'&&b.blur();
+function list(){const u=$('ritems');u.textContent='';for(const r of runs){const s=stats(r),li=document.createElement('li'),b=document.createElement('b'),i=document.createElement('small'),w=document.createElement('div'),B=(t,f)=>{const k=document.createElement('button');k.textContent=t;k.onclick=f;w.append(k);return k};
+    b.textContent=r.name;b.style.borderColor=hex(r.color);
     i.textContent=`${n1(s.km)} km, ${Math.round(s.down)} m descendus, ${Math.round(s.up)} m montés, ${clock(s.sec)}`+(s.gap>60?`. Trou de ${clock(s.gap)} dans la trace`:'');w.className='rb';
     B('Voir',()=>{const q=r.segs[0]?.[0];if(r.hide){r.hide=0;saveRun(r);drawRun(r);list()}if(q){const[x,z]=toXZ(q[0],q[1]);if(inside(x,z)){panel('runs');fly(x,z)}else $('rmsg').textContent='Cette run est hors du secteur Boulder. Tu peux quand même l’exporter.'}});
     B(r.hide?'Afficher':'Cacher',()=>{r.hide=r.hide?0:1;saveRun(r);drawRun(r);list()});B('Modifier',()=>edit(r));B('Exporter',()=>share(r));
     arm(B(''),()=>r.id,r.name,async id=>{try{await tx('readwrite',o=>o.delete(id));undraw(id);runs=runs.filter(k=>k.id!==id);list()}catch{$('rmsg').textContent='La suppression n’a pas marché. Réessaie.'}});li.append(b,i,w);u.append(li)}// les lignes d'avant : celles collées avec les points, et la trace GPX rose
-  const old=(name,color,segs,shown,hide,del)=>{const s=stats({segs}),li=document.createElement('li'),b=document.createElement('b'),i=document.createElement('small'),w=document.createElement('div'),B=(t,f)=>{const k=document.createElement('button');k.textContent=t;k.onclick=f;w.append(k);return k};
-    b.textContent=name;b.style.cssText='display:block;padding:4px 0 4px 10px;border-left:8px solid '+color;i.textContent=`${n1(s.km)} km, ${Math.round(s.down)} m descendus`;w.className='rb';
+  const old=(id,def,color,segs,shown,hide,del)=>{const name=names[id]??def;const s=stats({segs}),li=document.createElement('li'),b=document.createElement('b'),i=document.createElement('small'),w=document.createElement('div'),B=(t,f)=>{const k=document.createElement('button');k.textContent=t;k.onclick=f;w.append(k);return k};
+    b.textContent=name;b.style.borderColor=color;i.textContent=`${n1(s.km)} km, ${Math.round(s.down)} m descendus`;w.className='rb';
     B('Voir',()=>{if(!shown)hide?.();const q=segs[0]?.[0];if(q){const[x,z]=toXZ(q[0],q[1]);if(inside(x,z)){panel('runs');fly(x,z)}}});if(hide)B(shown?'Cacher':'Afficher',()=>{hide();list()});
-    arm(B(''),()=>0,name,()=>{if(del()===false)$('rmsg').textContent='La suppression n’a pas marché. Réessaie.';list()});li.append(b,i,w);u.append(li)};
-  for(const[k,name,c]of[['ski','Descente en ski','#ff2f86'],['skidoo','Trajets en skidoo','#1668e3']])if(trip?.[k]?.length)old(name,c,trip[k],lay[k],()=>setLay(k,lay[k]?0:1),()=>{const was=trip[k];trip[k]=[];if(!store.set('jm-trip',trip)){trip[k]=was;return false}for(const l of run[k]){scene.remove(l);l.geometry.dispose()}run[k]=[];$('l'+k).hidden=true;dirty=true});
-  const g=line&&store.get('jm-gpx',null);if(g)old('Trace GPX','#ff3d8b',[g],1,null,()=>$('nogpx').onclick());
+    B('Modifier',()=>editName(name,n=>{if(!rename(id,n))return false;lineNames()}));arm(B(''),()=>0,name,()=>{if(del()===false)$('rmsg').textContent='La suppression n’a pas marché. Réessaie.';list()});li.append(b,i,w);u.append(li)};
+  for(const[k,name,c]of[['ski','Descente en ski','#ff2f86'],['skidoo','Trajets en skidoo','#1668e3']])if(trip?.[k]?.length)old('l:'+k,name,c,trip[k],lay[k],()=>setLay(k,lay[k]?0:1),()=>{const was=trip[k];trip[k]=[];if(!store.set('jm-trip',trip)){trip[k]=was;return false}for(const l of run[k]){scene.remove(l);l.geometry.dispose()}run[k]=[];$('l'+k).hidden=true;dirty=true});
+  const g=line&&store.get('jm-gpx',null);if(g)old('l:gpx','Trace GPX','#ff3d8b',[g],1,null,()=>$('nogpx').onclick());
   $('rnone').hidden=u.children.length>0}
 if(solo&&navigator.geolocation){$('brec').hidden=false;$('brec').onclick=()=>{if(!ed)list();panel('runs')};$('runs').querySelector('.x').onclick=()=>panel('runs');
   let sure=0;$('rgo').onclick=()=>{if(!rec?.on){go();return}if(!sure){$('rgo').textContent='Sûr ? Appuie encore';sure=setTimeout(()=>{sure=0;recUi()},3000);return}clearTimeout(sure);sure=0;end()};$('rend').onclick=end;
@@ -282,7 +289,7 @@ if(solo&&navigator.geolocation){$('brec').hidden=false;$('brec').onclick=()=>{if
   $('lock').onpointerdown=()=>{un();$('lock').classList.add('h');lockT=setTimeout(()=>{un();$('lock').hidden=true;dirty=true},2000)};$('lock').onpointerup=$('lock').onpointercancel=un;$('lock').oncontextmenu=e=>e.preventDefault();
   $('rimp').onclick=()=>$('rfile').click();$('rfile').onchange=async()=>{const f=$('rfile').files[0];if(f)await importRun(f);$('rfile').value=''};
   for(const k of['a','b']){const e=$('e'+k);e.oninput=()=>edSet(k,e.value);e.onchange=()=>edFly(k);for(const[n,v]of[['m',-1],['p',1]])$('e'+k+n).onclick=()=>{edSet(k,ed[k]+v*Math.max(1,Math.round(ed.P.length/500)));edFly(k)}}
-  $('eok').onclick=edSave;$('eno').onclick=edEnd;
+  $('eok').onclick=edSave;$('en').onkeydown=e=>{if(e.key==='Enter')$('en').blur()};$('eno').onclick=edEnd;
   document.addEventListener('visibilitychange',()=>{if(!rec)return;if(document.hidden)saveRun(rec);else awake()});
   tx('readonly',o=>o.getAll()).then(a=>{const id=store.get('jm-rec',null);for(const r of a){if(r.id===id){rec=r;rec.on=0}else runs.push(r);drawRun(r)}runs.sort((x,y)=>y.at-x.at);list();recUi();if(rec){$('rmsg').textContent='L’app s’est fermée pendant ta run. Continue-la ou termine-la.';if($('runs').hidden)panel('runs')}}).catch(()=>$('rmsg').textContent='Je n’arrive pas à ouvrir tes runs. Ferme l’app et rouvre-la.')}
 
