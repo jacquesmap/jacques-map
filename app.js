@@ -1,0 +1,240 @@
+import * as T from './lib/three.module.min.js';
+import {MapControls} from './lib/MapControls.js';
+import {Line2} from './lib/Line2.js';
+import {LineGeometry} from './lib/LineGeometry.js';
+import {LineMaterial} from './lib/LineMaterial.js';
+
+const $=i=>document.getElementById(i);
+const bar=(p,m)=>{$('bar').firstChild.style.width=p+'%';if(m)$('msg').textContent=m};
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
+try{await start()}catch(e){console.error(e);bar(0,'La carte 3D ne s’ouvre pas. Recharge la page.')}
+
+async function start(){
+bar(15);
+const {meta:M,b64}=await import('./terrain.js');
+bar(45,'On déneige le stationnement…');
+const {n:N,step:S,half:H}=M;
+
+// ---------- relief ----------
+const by=Uint8Array.from(atob(b64),c=>c.charCodeAt(0)),dv=new DataView(by.buffer),hgt=new Float32Array(N*N);
+for(let i=0,s=0;i<N*N;i++){s+=dv.getInt16(i*2,true);hgt[i]=s/10}
+const cl=(v,a,b)=>v<a?a:v>b?b:v;
+const gE=new Float32Array(N*N),gN=new Float32Array(N*N),norm=new Uint8Array(N*N*4);
+for(let r=0;r<N;r++)for(let c=0;c<N;c++){
+  const i=r*N+c,w=Math.max(c-1,0),e=Math.min(c+1,N-1),n=Math.max(r-1,0),s=Math.min(r+1,N-1);
+  const x=gE[i]=(hgt[r*N+e]-hgt[r*N+w])/((e-w)*S),y=gN[i]=(hgt[n*N+c]-hgt[s*N+c])/((s-n)*S),l=1/Math.hypot(x,y,1);
+  norm[i*4]=(-x*l*.5+.5)*255;norm[i*4+1]=(-y*l*.5+.5)*255;norm[i*4+2]=l*255;norm[i*4+3]=255;
+}
+const bil=(A,x,z)=>{const c=cl((x+H)/S,0,N-1.001),r=cl((z+H)/S,0,N-1.001),i=c|0,j=r|0,u=c-i,v=r-j,k=j*N+i;return(A[k]*(1-u)+A[k+1]*u)*(1-v)+(A[k+N]*(1-u)+A[k+N+1]*u)*v};
+const hAt=(x,z)=>bil(hgt,x,z);
+const poly=(c,u,v)=>c[0]*u+c[1]*v+c[2]*u*u+c[3]*u*v+c[4]*v*v+c[5]*u*u*v;
+const toXZ=(lat,lon)=>{const u=lon-M.lon,v=lat-M.lat;return[poly(M.fx,u,v),-poly(M.fy,u,v)]};
+const toLL=(x,z)=>{const u=x/1e4,v=-z/1e4;return[M.lat+poly(M.iy,u,v),M.lon+poly(M.ix,u,v)]};
+const inside=(x,z)=>Math.abs(x)<H&&Math.abs(z)<H;
+const DIR=['N','NE','E','SE','S','SO','O','NO'];
+const terrain=(x,z)=>{const e=bil(gE,x,z),n=bil(gN,x,z),s=Math.atan(Math.hypot(e,n))*180/Math.PI,a=(Math.atan2(-e,-n)*180/Math.PI+360)%360;return{alt:hAt(x,z),slope:s,dir:s<3?'plat':DIR[Math.round(a/45)%8]}};
+
+// ---------- scène ----------
+T.ColorManagement.enabled=false;
+const cv=$('c'),R=new T.WebGLRenderer({canvas:cv,antialias:true,powerPreference:'high-performance'});
+R.setPixelRatio(Math.min(devicePixelRatio,2));R.outputColorSpace=T.LinearSRGBColorSpace;R.setClearColor(0xa9d8ef);
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(45,1,15,60000);
+const nt=new T.DataTexture(norm,N,N,T.RGBAFormat);nt.minFilter=nt.magFilter=T.LinearFilter;nt.needsUpdate=true;
+bar(60,'On cire les skis…');
+const tex={},load=n=>tex[n]??=new T.TextureLoader().loadAsync(n+'.jpg').then(t=>{t.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy());t.colorSpace=T.NoColorSpace;return t}).catch(e=>{delete tex[n];throw e});
+const BG=['hiver','ete','topo'];let bg=BG.includes(store.get('jm-bg'))?store.get('jm-bg'):'hiver';
+const sat=await load(bg==='hiver'?'hiver':'ete');
+bar(85,'On cire les skis…');
+const U={sat:{value:sat},nt:{value:nt},H:{value:H},N:{value:N},mode:{value:0},cont:{value:1},ov:{value:0}};
+const mat=new T.ShaderMaterial({uniforms:U,side:T.DoubleSide,vertexShader:`varying vec3 p;varying float d;void main(){p=position;vec4 m=modelViewMatrix*vec4(position,1.);d=-m.z;gl_Position=projectionMatrix*m;}`,
+fragmentShader:`uniform sampler2D sat,nt;uniform float H,N,mode,cont,ov;varying vec3 p;varying float d;
+float ln(float st,float w){float q=p.y/st;float g=max(fwidth(q),1e-5);return (1.-smoothstep(w-.5,w+.5,abs(fract(q-.5)-.5)/g))*(1.-smoothstep(.12,.3,g));}
+vec3 hue(float h){return clamp(abs(mod(h*6.+vec3(0.,4.,2.),6.)-3.)-1.,0.,1.);}
+void main(){
+ vec2 uv=vec2(p.x+H,H-p.z)/(2.*H);vec2 t=(vec2(uv.x,1.-uv.y)*(N-1.)+.5)/N;
+ vec3 q=texture2D(nt,t).xyz;vec3 n=normalize(vec3(q.x*2.-1.,q.y*2.-1.,q.z));
+ vec3 s=texture2D(sat,uv).rgb;
+ float sun=dot(n,normalize(vec3(-.55,.6,.62)));
+ vec3 c=s*(.80+.32*sun);
+ if(mode<.5)c=s*(.86+.24*sun);
+ if(mode>1.5){float f=smoothstep(.36,.2,dot(s,vec3(.33)));
+  c=mix(vec3(.93,.90,.84),vec3(.76,.84,.64),max(f,smoothstep(1950.,1650.,p.y)*.75));c*=.62+.48*sun;}
+ float sl=degrees(atan(length(n.xy),n.z));
+ if(ov>.5&&ov<1.5){vec4 k=vec4(0.);
+  if(sl>=45.)k=vec4(.16,.10,.30,.78);else if(sl>=40.)k=vec4(.48,.17,.65,.72);else if(sl>=35.)k=vec4(.87,.13,.13,.70);else if(sl>=30.)k=vec4(.97,.50,.08,.68);else if(sl>=25.)k=vec4(.99,.86,.16,.60);
+  c=mix(c,k.rgb*(.72+.4*sun),k.a);}
+ if(ov>1.5&&sl>3.){float a=mod(floor(degrees(atan(n.x,n.y))/45.+.5)+8.,8.);
+  vec3 k=a<.5?vec3(.15,.35,.85):a<1.5?vec3(.15,.68,.85):a<2.5?vec3(.2,.7,.35):a<3.5?vec3(.7,.8,.2):a<4.5?vec3(.98,.8,.15):a<5.5?vec3(.96,.5,.12):a<6.5?vec3(.86,.2,.2):vec3(.55,.25,.75);
+  c=mix(c,k*(.72+.4*sun),.6);}
+ vec3 lc=mode<.5?vec3(.08,.22,.42):mode<1.5?vec3(1.):vec3(.50,.27,.10);
+ float kc=mode>1.5?1.5:cont;
+ c=mix(c,lc,ln(20.,.6)*.24*kc);c=mix(c,lc,ln(100.,1.)*.5*kc);
+ if(p.y<300.)c=vec3(.07,.15,.23);
+ c=mix(c,vec3(.663,.847,.937),smoothstep(12000.,34000.,d)*.75);
+ gl_FragColor=vec4(c,1.);}`});
+const K=100;
+for(let a=0;a<N-1;a+=K)for(let b=0;b<N-1;b+=K){
+  const w=K+1,p=new Float32Array(w*w*3),ix=new Uint16Array(K*K*6);let o=0,k=0;
+  for(let j=0;j<w;j++)for(let i=0;i<w;i++){const x=(b+i)*S-H,z=(a+j)*S-H;p[o++]=x;p[o++]=hgt[(a+j)*N+b+i];p[o++]=z}
+  for(let j=0;j<K;j++)for(let i=0;i<K;i++){const q=j*w+i;ix[k++]=q;ix[k++]=q+w;ix[k++]=q+1;ix[k++]=q+1;ix[k++]=q+w;ix[k++]=q+w+1}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(p,3));g.setIndex(new T.BufferAttribute(ix,1));g.computeBoundingSphere();scene.add(new T.Mesh(g,mat));
+}
+{ // socle
+  const p=[],e=[];for(let i=0;i<N;i++)e.push([i,0]);for(let i=0;i<N;i++)e.push([N-1,i]);for(let i=N-1;i>=0;i--)e.push([i,N-1]);for(let i=N-1;i>=0;i--)e.push([0,i]);
+  for(let i=0;i<e.length-1;i++){const A=e[i],B=e[i+1],f=q=>[q[0]*S-H,hgt[q[1]*N+q[0]],q[1]*S-H],a=f(A),b=f(B);p.push(...a,a[0],0,a[2],...b,...b,a[0],0,a[2],b[0],0,b[2])}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));scene.add(new T.Mesh(g,new T.MeshBasicMaterial({color:0x1d3a52,side:T.DoubleSide})));
+}
+
+// Hébergée seule (hors de la page Claude) : GPS, boussole et hors ligne. Les données perso restent alors sur le téléphone.
+const solo=self===top;
+const trip=solo?store.get('jm-trip',null):(await import('./sortie.js')).default;
+// ---------- points ----------
+const base=trip?.base??[];
+let mine=store.get('jm-pts',[]),db=null,sel=null;
+const all=()=>[...base,...mine];
+const pins=new Map();
+const lay={cont:1,ski:1,skidoo:1,pts:1,...store.get('jm-lay',{})};
+function draw(){
+  const ids=new Set(all().map(p=>p.id));if(sel&&!sel.id)ids.add('_');
+  for(const [i,e] of pins)if(!ids.has(i)){e.el.remove();pins.delete(i)}
+  for(const p of[...all(),...(sel&&!sel.id?[{...sel,id:'_',name:'Ici'}]:[])]){
+    let e=pins.get(p.id);if(!e){const el=document.createElement('button');el.append(document.createElement('i'));$('pins').append(el);e={el};pins.set(p.id,e);el.onclick=()=>e.p.id!=='_'&&open({...e.p})}
+    e.p=p;const[x,z]=toXZ(p.lat,p.lon);e.v=new T.Vector3(x,hAt(x,z),z);e.el.hidden=!lay.pts&&p.id!=='_';
+    e.el.className='pin'+(p.k?' k':'')+(sel&&(sel.id===p.id||p.id==='_')?' sel':'');e.el.firstChild.textContent=p.name;
+  }
+  const ul=$('items');ul.textContent='';
+  for(const p of all()){const li=document.createElement('li'),b=document.createElement('button'),s=document.createElement('small'),[x,z]=toXZ(p.lat,p.lon);
+    b.textContent=p.name;s.textContent=Math.round(hAt(x,z)).toLocaleString('fr-CA')+' m · '+p.lat.toFixed(4)+', '+p.lon.toFixed(4);b.append(s);b.onclick=()=>{open({...p});fly(x,z)};li.append(b);
+    if(!p.k){const d=document.createElement('button');d.textContent='Effacer';d.setAttribute('aria-label','Effacer '+p.name);d.style.color='#b3221a';let armed=0;d.onclick=()=>{if(!armed){armed=1;d.textContent='Sûr ?';setTimeout(()=>{armed=0;d.textContent='Effacer'},3000);return}remove(p.id)};li.append(d)}
+    ul.append(li)}
+  dirty=true;
+}
+const keep=()=>store.set('jm-pts',mine);
+const push=async p=>{if(!db)return;try{await db.doc('points/'+p.id).set({name:p.name,lat:p.lat,lon:p.lon,at:p.at});p.sent=1;keep()}catch(e){console.warn('sync',e);$('sync').textContent='Points gardés sur ce téléphone. La copie en ligne n’a pas marché.'}};
+function remove(id){mine=mine.filter(p=>p.id!==id);const later=()=>store.set('jm-del',[...store.get('jm-del',[]),id]);if(db)db.doc('points/'+id).delete().catch(later);else later();keep();if(sel?.id===id)close();draw()}
+function open(p){sel=p;const[x,z]=toXZ(p.lat,p.lon),t=terrain(x,z);
+  $('iname').textContent=p.name||'Cet endroit';$('icoord').textContent=p.lat.toFixed(5)+', '+p.lon.toFixed(5);
+  $('ialt').textContent=Math.round(t.alt).toLocaleString('fr-CA')+' m';$('isl').textContent=Math.round(t.slope)+'°';$('ias').textContent=t.dir;
+  $('save').hidden=!p.id||!!p.k;$('hint').hidden=!!p.id;$('pname').value=p.name||'';$('info').hidden=false;$('list').hidden=$('lays').hidden=true;$('bpts').ariaPressed=$('blay').ariaPressed='false';draw()}
+function close(){sel=null;$('info').hidden=true;draw()}
+$('info').querySelector('.x').onclick=close;
+$('save').onsubmit=e=>{e.preventDefault();const p=mine.find(q=>q.id===sel?.id);if(!p)return;p.name=$('pname').value.trim()||p.name;p.sent=0;keep();push(p);$('pname').blur();close()};
+function add(lat,lon){const p={id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:'Spot '+(mine.length+1),lat,lon,at:Date.now()};mine.push(p);if(!lay.pts)$('lpts').click();if(!keep())$('sync').textContent='Ce téléphone refuse de garder les points.';push(p);open({...p});$('pname').select()}
+const panel=n=>{for(const[q,b]of[['list','bpts'],['lays','blay']]){const o=q===n&&$(q).hidden;$(q).hidden=!o;$(b).ariaPressed=String(o)}if(sel){sel=null;draw()}$('info').hidden=true};
+$('bpts').onclick=()=>panel('list');$('blay').onclick=()=>panel('lays');$('lays').querySelector('.x').onclick=()=>panel('lays');
+$('list').querySelector('.x').onclick=()=>panel('list');
+
+// ---------- trace GPX ----------
+let line=null;const lm=new LineMaterial({color:0xff3d8b,linewidth:4.5});
+function track(pts){if(line){scene.remove(line);line.geometry.dispose();line=null}$('nogpx').hidden=!pts;if(!pts){dirty=true;return}
+  const a=[];for(const[la,lo]of pts){const[x,z]=toXZ(la,lo);if(inside(x,z))a.push(x,hAt(x,z)+7,z)}
+  if(a.length<6)return false;const g=new LineGeometry();g.setPositions(a);line=new Line2(g,lm);line.frustumCulled=false;scene.add(line);dirty=true;return true}
+const dist=(a,b)=>Math.hypot((a[0]-b[0])*111250,(a[1]-b[1])*70100);
+$('gpx').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  const x=new DOMParser().parseFromString(await f.text(),'text/xml'),raw=[...x.querySelectorAll('trkpt,rtept')].map(p=>[+p.getAttribute('lat'),+p.getAttribute('lon')]).filter(p=>isFinite(p[0])&&isFinite(p[1]));
+  if(raw.length<2){$('gmsg').textContent='Je ne trouve pas de trace dans ce fichier.';return}
+  const o=[raw[0]];let km=0;for(let i=1;i<raw.length;i++){km+=dist(raw[i-1],raw[i]);if(dist(o.at(-1),raw[i])>8)o.push(raw[i])}
+  if(track(o)){const ok=store.set('jm-gpx',o);$('gmsg').textContent='Trace affichée : '+(km/1000).toFixed(1).replace('.',',')+' km.'+(ok?'':' Trop grosse pour être gardée après fermeture.')}else{track(null);$('gmsg').textContent='Cette trace est hors du secteur Boulder.'}};
+document.querySelector('label.f').onkeydown=e=>{if(e.key==='Enter'||e.key===' ')$('gpx').click()};
+$('nogpx').onclick=()=>{track(null);store.set('jm-gpx',null);$('gmsg').textContent=''};
+
+// ---------- couches ----------
+const LEG={1:['Pente',[['25°','#fddb29'],['30°','#f78014'],['35°','#de2121','#fff'],['40°','#7a2ba6','#fff'],['45°+','#291a4d','#fff']],'Pente moyenne sur environ 60 m. Les petites falaises et les ruptures courtes ne paraissent pas.'],
+ 2:['Orientation',[['N','#2659d9','#fff'],['NE','#26add9'],['E','#33b359'],['SE','#b3cc33'],['S','#facc26'],['SO','#f5801f'],['O','#db3333','#fff'],['NO','#8c40bf','#fff']],'Le côté vers lequel la pente fait face.']};
+const setOv=v=>{U.ov.value=v;$('bslope').ariaPressed=String(v===1);$('basp').ariaPressed=String(v===2);$('leg').hidden=!v;if(v){const d=$('leg').firstElementChild;d.textContent='';for(const[t,b,c]of LEG[v][1]){const s=document.createElement('span');s.textContent=t;s.style.background=b;if(c)s.style.color=c;d.append(s)}$('leg').lastElementChild.textContent=LEG[v][2]}store.set('jm-ov',v);dirty=true};
+const setBg=async v=>{try{const t=await load(v==='hiver'?'hiver':'ete');bg=v;U.sat.value=t;U.mode.value=BG.indexOf(v);store.set('jm-bg',v);for(const b of $('bgs').children)b.ariaPressed=String(b.dataset.b===v);dirty=true}catch{$('lmsg').textContent='Ce fond ne s’est pas chargé. Réessaie avec du réseau.'}};
+for(const b of $('bgs').children)b.onclick=()=>{$('lmsg').textContent='';setBg(b.dataset.b)};
+const run={ski:[],skidoo:[]},lms=[];{
+  const mk=(c,w,o)=>{const m=new LineMaterial({color:c,linewidth:w,depthWrite:false});lms.push(m);return m};
+  for(const[k,c]of[['skidoo',0x1668e3],['ski',0xff2f86]]){const up=k==='ski'?10:7,ms=[[mk(0xffffff,6.5,0),0],[mk(c,3.8,-4),1]];
+    for(const seg of trip?.[k]??[]){const a=[];for(let i=0;i<seg.length;i++){const A=toXZ(...seg[i]),B=i?toXZ(...seg[i-1]):A,n=i?Math.max(1,Math.ceil(Math.hypot(A[0]-B[0],A[1]-B[1])/15)):1;for(let q=1;q<=n;q++){const x=B[0]+(A[0]-B[0])*q/n,z=B[1]+(A[1]-B[1])*q/n;a.push(x,hAt(x,z)+up,z)}}
+      const g=new LineGeometry();g.setPositions(a);for(const[m,o]of ms){const l=new Line2(g,m);l.renderOrder=(k==='ski'?3:1)+o;l.frustumCulled=false;scene.add(l);run[k].push(l)}}}}
+const setLay=(k,v)=>{lay[k]=v;$('l'+k).ariaChecked=String(!!v);store.set('jm-lay',lay);U.cont.value=lay.cont;for(const n of['ski','skidoo'])for(const l of run[n])l.visible=!!lay[n];draw()};
+for(const k of['cont','ski','skidoo','pts'])$('l'+k).onclick=()=>setLay(k,lay[k]?0:1);
+$('bslope').onclick=()=>setOv(U.ov.value===1?0:1);$('basp').onclick=()=>setOv(U.ov.value===2?0:2);
+
+// ---------- caméra ----------
+let dirty=true,flyTo=null;
+const C=new MapControls(cam,cv);C.enableDamping=true;C.dampingFactor=.12;C.minDistance=250;C.maxDistance=24000;C.maxPolarAngle=1.5;C.zoomToCursor=false;
+C.addEventListener('change',()=>dirty=true);C.addEventListener('start',()=>flyTo=null);
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const look=(p,t)=>{flyTo={p0:cam.position.clone(),t0:C.target.clone(),p,t,s:performance.now(),d:calm?1:900}};
+const fly=(x,z)=>{const t=new T.Vector3(x,hAt(x,z),z),o=cam.position.clone().sub(C.target);o.setLength(Math.min(o.length(),3200));look(t.clone().add(o),t)};
+{const[x,z]=toXZ(51.0263,-118.3400);C.target.set(x,hAt(x,z),z);cam.position.set(x+2500,4300,z-4700)}
+$('north').onclick=()=>{const o=cam.position.clone().sub(C.target),r=Math.hypot(o.x,o.z);look(C.target.clone().add(new T.Vector3(0,o.y,r)),C.target.clone())};
+const size=()=>{const w=innerWidth,h=innerHeight;R.setSize(w,h,false);cam.aspect=w/h;cam.fov=w<h?52:42;cam.updateProjectionMatrix();lm.resolution.set(w,h);for(const m of lms)m.resolution.set(w,h);dirty=true};
+addEventListener('resize',size);size();
+
+// toucher le terrain
+const ray=new T.Raycaster();
+function hit(px,py){ray.setFromCamera(new T.Vector2(px/innerWidth*2-1,1-py/innerHeight*2),cam);const o=ray.ray.origin,d=ray.ray.direction;let t=0,last=0;
+  for(let i=0;i<4000&&t<60000;i++){const x=o.x+d.x*t,z=o.z+d.z*t,y=o.y+d.y*t,g=inside(x,z)?y-hAt(x,z):y;if(g<0){let a=last,b=t;for(let k=0;k<24;k++){const m=(a+b)/2;o.y+d.y*m-hAt(o.x+d.x*m,o.z+d.z*m)<0?b=m:a=m}const X=o.x+d.x*b,Z=o.z+d.z*b;return inside(X,Z)?[X,Z]:null}last=t;t+=Math.max(12,g*.35)}return null}
+const hidden=v=>{const o=cam.position,L=o.distanceTo(v),n=60;for(let i=1;i<n;i++){const k=i/n*(1-Math.min(.05,60/L)),x=o.x+(v.x-o.x)*k,z=o.z+(v.z-o.z)*k;if(inside(x,z)&&o.y+(v.y+15-o.y)*k<hAt(x,z)-8)return true}return false};
+const HOLD=2500;let dn=null,hold=0;const fingers=new Set(),ring=$('ring');
+const stop=()=>{clearTimeout(hold);hold=0;ring.className=''};
+cv.addEventListener('pointerdown',e=>{fingers.add(e.pointerId);stop();if(fingers.size>1){dn=null;return}
+  dn=[e.clientX,e.clientY,performance.now()];ring.style.left=e.clientX+'px';ring.style.top=e.clientY+'px';void ring.offsetWidth;ring.className='on';
+  hold=setTimeout(()=>{stop();if(!dn)return;const h=hit(dn[0],dn[1]);dn=null;if(h){navigator.vibrate?.(40);add(...toLL(...h))}},HOLD)});
+addEventListener('pointermove',e=>{if(dn&&fingers.has(e.pointerId)&&Math.hypot(e.clientX-dn[0],e.clientY-dn[1])>10){dn=null;stop()}});
+const up=e=>{fingers.delete(e.pointerId);const d=dn;dn=null;stop();if(e.type!=='pointerup'||!d||performance.now()-d[2]>450)return;document.activeElement?.blur();const h=hit(d[0],d[1]);if(h){const[lat,lon]=toLL(...h);open({lat,lon})}};
+addEventListener('pointerup',up);addEventListener('pointercancel',up);addEventListener('blur',()=>{fingers.clear();dn=null;stop()});cv.addEventListener('contextmenu',e=>e.preventDefault());
+
+// ---------- transfert vers une autre adresse ----------
+if(solo){$('move').hidden=false;$('move').textContent='Coller mes points';$('move').onclick=()=>{$('paste').hidden=!$('paste').hidden;$('ptxt').focus()};
+  $('pgo').onclick=()=>{try{const d=JSON.parse($('ptxt').value);if(d.app!=='jacques-map'||!Array.isArray(d.points))throw 0;
+      const ok=q=>isFinite(q?.lat)&&isFinite(q?.lon)&&typeof q.id==='string',seg=a=>Array.isArray(a)?a.filter(g=>Array.isArray(g)&&g.every(c=>isFinite(c?.[0])&&isFinite(c?.[1]))):[];
+      const add=d.points.filter(ok).map(q=>({id:q.id,name:String(q.name).slice(0,40),lat:+q.lat,lon:+q.lon,at:+q.at||0}));mine=[...mine.filter(m=>!add.some(q=>q.id===m.id)),...add];
+      const saved=keep()&&store.set('jm-trip',{ski:seg(d.trip?.ski),skidoo:seg(d.trip?.skidoo),base:(d.trip?.base??[]).filter(ok).map(q=>({id:q.id,name:String(q.name).slice(0,40),lat:+q.lat,lon:+q.lon,k:1}))});
+      if(!saved)throw 1;location.reload()}catch(e){$('gmsg').textContent=e===1?'Pas assez de place sur ce téléphone.':'Ce texte ne vient pas de Jacques Map. Recopie-le au complet.'}}}
+else $('move').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify({app:'jacques-map',points:mine.map(({id,name,lat,lon,at})=>({id,name,lat,lon,at})),trip}));$('gmsg').textContent='Copié. Ouvre la nouvelle Jacques Map, puis Points et « Coller mes points ».'}catch{$('gmsg').textContent='La copie n’a pas marché. Réessaie.'}};
+if(!trip)$('lski').hidden=$('lskidoo').hidden=true;
+
+// ---------- ma position ----------
+const DECL=14.7; // déclinaison magnétique à Boulder, début 2027 (WMM2025), vers l'est
+let me=null,head=null,watch=null,follow=false,said=0;const mk=$('me'),ghost=new T.Vector3();
+const say=(m,k=0)=>{$('mmsg').textContent=m;$('mebox').hidden=!m;clearTimeout(said);if(m&&k)said=setTimeout(()=>$('mebox').hidden=true,k)};
+const goMe=()=>{if(me)fly(me.x,me.z)};
+function onPos(p){const{latitude:la,longitude:lo,accuracy:ac}=p.coords,[x,z]=toXZ(la,lo),first=!me;
+  if(!inside(x,z)){me=null;mk.hidden=true;say('Tu es à l’extérieur du secteur Boulder. Ta flèche apparaîtra en arrivant.',7000);dirty=true;return}
+  me={x,z,la,lo,ac,v:new T.Vector3(x,hAt(x,z)+3,z)};mk.hidden=false;const t=terrain(x,z);
+  if(first||follow){goMe();follow=false}say(`Altitude ${Math.round(t.alt).toLocaleString('fr-CA')} m, position à ${Math.round(ac)} m près`);dirty=true}
+const onErr=e=>{say(e.code===1?'La position est refusée. Active-la dans Réglages, Confidentialité, Service de localisation, Safari.':'Je cherche encore le GPS. Mets-toi à ciel ouvert.',9000);if(e.code===1){navigator.geolocation.clearWatch(watch);watch=null;$('bme').ariaPressed='false'}};
+const onHead=e=>{let a=e.webkitCompassHeading;if(a==null){if(!e.absolute||e.alpha==null)return;a=360-e.alpha}else if(e.webkitCompassAccuracy<0)return;
+  a=(a+DECL+(screen.orientation?.angle??0)+360)%360;if(head!=null){const d=((a-head+540)%360)-180;if(Math.abs(d)<.6)return;a=(head+d*.35+360)%360}head=a;if(me)dirty=true};
+if(solo&&navigator.geolocation){$('bme').hidden=false;$('bme').onclick=async()=>{
+  const D=self.DeviceOrientationEvent;if(D&&!self.jmHead){let ok=true;if(D.requestPermission)ok=await D.requestPermission().then(r=>r==='granted',()=>false);if(ok){self.jmHead=1;addEventListener('deviceorientation',onHead);addEventListener('deviceorientationabsolute',onHead)}}
+  follow=true;if(watch==null){say('Je cherche ta position…');watch=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:2000,timeout:20000});$('bme').ariaPressed='true'}else if(me){goMe();follow=false}};
+ $('mhere').onclick=()=>{if(me)add(me.la,me.lo);else say('Attends que ta position soit trouvée.',4000)}}
+function drawMe(){if(!me)return;const p=v.copy(me.v).project(cam),x=(p.x+1)/2*innerWidth,y=(1-p.y)/2*innerHeight,off=p.z>1;mk.style.display=off?'none':'';if(off)return;
+  mk.style.transform=`translate(${x}px,${y}px)`;$('marr').style.display=head==null?'none':'';mk.style.opacity=hidden(me.v)?.5:1;
+  if(head!=null){const r=head*Math.PI/180,L=cam.position.distanceTo(me.v)*.02;ghost.set(me.v.x+Math.sin(r)*L,me.v.y,me.v.z-Math.cos(r)*L).project(cam);$('marr').style.transform=`rotate(${Math.atan2((ghost.x+1)/2*innerWidth-x,-((1-ghost.y)/2*innerHeight-y))}rad)`}}
+
+// ---------- hors ligne ----------
+if(solo&&'serviceWorker'in navigator){const o=$('off');o.hidden=false;navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(async()=>{const k=await navigator.storage?.persist?.().catch(()=>false);o.textContent='Prête hors ligne : la carte est sur ton téléphone.'+(k?'':' Ouvre-la depuis l’écran d’accueil pour qu’elle y reste.')}).catch(()=>o.textContent='Pas encore prête hors ligne. Rouvre-la avec du réseau.')}
+
+const v=new T.Vector3();
+function frame(now){requestAnimationFrame(frame);
+  if(flyTo){const k=Math.min(1,(now-flyTo.s)/flyTo.d),e=k<0?0:k*k*(3-2*k);cam.position.lerpVectors(flyTo.p0,flyTo.p,e);C.target.lerpVectors(flyTo.t0,flyTo.t,e);if(k===1)flyTo=null;dirty=true}
+  C.update();if(!dirty)return;dirty=false;
+  const t=C.target,x=cl(t.x,-H,H),z=cl(t.z,-H,H);cam.position.x+=x-t.x;cam.position.z+=z-t.z;t.x=x;t.z=z;
+  if(!flyTo){const dy=(hAt(t.x,t.z)-t.y)*.2;if(Math.abs(dy)>.2){t.y+=dy;cam.position.y+=dy;dirty=true}}
+  if(inside(cam.position.x,cam.position.z)){const m=hAt(cam.position.x,cam.position.z)+40;if(cam.position.y<m)cam.position.y=m}
+  cam.lookAt(t);cam.updateMatrixWorld();
+  R.render(scene,cam);
+  for(const e of pins.values()){v.copy(e.v).project(cam);const off=v.z>1||Math.abs(v.x)>1.2||Math.abs(v.y)>1.2;e.el.style.display=off?'none':'';if(!off){e.el.style.transform=`translate(${(v.x+1)/2*innerWidth}px,${(1-v.y)/2*innerHeight}px) translate(-50%,-100%)`;e.el.style.opacity=hidden(e.v)?.35:1}}
+  drawMe();
+  $('north').firstElementChild.style.transform=`rotate(${C.getAzimuthalAngle()}rad)`;
+}
+setOv(store.get('jm-ov',0));for(const k of['cont','ski','skidoo','pts'])setLay(k,lay[k]);setBg(bg);const g0=store.get('jm-gpx',null);if(g0)track(g0);draw();
+requestAnimationFrame(frame);bar(100,'C’est parti !');
+self.jm={cam,C,hit,terrain,toXZ,toLL,R,redraw:()=>dirty=true};
+setTimeout(()=>{$('splash').style.opacity=0;setTimeout(()=>$('splash').remove(),500)},400);
+
+// copie en ligne des points (dans Claude), pour les retrouver sur un autre appareil
+self.claude?.use?.('db').then(async d=>{if(!d)return;db=d;
+  for(const id of store.get('jm-del',[]))await d.doc('points/'+id).delete().catch(()=>{});store.set('jm-del',[]);
+  for(const p of mine)if(!p.sent)await push(p);
+  d.collection('points').onSnapshot(s=>{if(s.metadata?.fromCache)return;const on=s.docs.map(q=>({id:q.id,...q.data(),sent:1})).filter(p=>isFinite(p.lat)&&isFinite(p.lon)).map(p=>({...p,name:String(p.name)}));
+    const wait=mine.filter(p=>!p.sent),gone=store.get('jm-del',[]);mine=[...on.filter(o=>!gone.includes(o.id)&&!wait.some(p=>p.id===o.id)),...wait].sort((a,b)=>(a.at||0)-(b.at||0));keep();$('sync').textContent='Points sauvegardés aussi en ligne, dans ton compte.';draw()},e=>console.warn(e));
+}).catch(e=>console.warn(e));
+}
