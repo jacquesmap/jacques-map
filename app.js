@@ -244,16 +244,38 @@ async function end(){const r=rec;if(!r)return;r.on=0;delete r.cut;rec=null;store
 function gpxOf(r){const e=v=>String(v).replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));return`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Jacques Map" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${e(r.name)}</name>${r.segs.map(g=>'<trkseg>'+g.map(q=>`<trkpt lat="${q[0]}" lon="${q[1]}">${q[2]==null?'':`<ele>${q[2]}</ele>`}<time>${new Date(q[3]*1000).toISOString()}</time></trkpt>`).join('')+'</trkseg>').join('')}</trk></gpx>`}
 async function share(r){const f=new File([gpxOf(r)],r.name.replace(/[^\p{L}\p{N} -]/gu,'').trim().replace(/ +/g,'-')+'.gpx',{type:'application/gpx+xml'});
   if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000)}
+// modifier : on garde toujours l'enregistrement complet (r.full), donc une coupe se défait
+let ed=null,edT=0;
+const cutSegs=(F,a,b)=>{let i=0;const o=[];for(const g of F){const k=g.filter(()=>{const y=i>=a&&i<=b;i++;return y});if(k.length)o.push(k)}return o};
+function edDraw(){edT=0;if(!ed)return;const{r,F,P,a,b}=ed,s=stats({segs:cutSegs(F,a,b)}),lab=i=>{const q=P[i],al=ground(q);return(q[3]?new Date(q[3]*1000).toLocaleTimeString('fr-CA',{hour:'2-digit',minute:'2-digit'}):'point '+(i+1))+(al==null?'':', '+Math.round(al)+' m')};
+  $('ea').value=a;$('eb').value=b;$('eal').textContent='Début : '+lab(a);$('ebl').textContent='Fin : '+lab(b);$('est').textContent=`Tu gardes ${n1(s.km)} km, ${Math.round(s.down)} m descendus, ${clock(s.sec)}. Le gris sera coupé.`;
+  drawRun({id:'_a',color:0x7d8790,segs:a?cutSegs(F,0,a):[]});drawRun({id:'_b',color:0x7d8790,segs:b<P.length-1?cutSegs(F,b,P.length-1):[]});drawRun({id:r.id,color:r.color,segs:cutSegs(F,a,b)})}
+const edSet=(k,v)=>{if(!ed)return;v=Math.round(+v);if(k==='a')ed.a=Math.max(0,Math.min(v,ed.b-1));else ed.b=Math.min(ed.P.length-1,Math.max(v,ed.a+1));edT||=requestAnimationFrame(edDraw)};
+// vue presque d'en haut, le point au-dessus du panneau
+const edLook=(x,z)=>{const f=C.target.clone().sub(cam.position).setY(0);f.lengthSq()>1?f.normalize():f.set(0,0,-1);const t=new T.Vector3(x,0,z).addScaledVector(f,-520);t.y=hAt(x,z);look(t.clone().addScaledVector(f,-900).add(new T.Vector3(0,2300,0)),t)};
+const edFly=k=>{if(!ed)return;const q=ed.P[ed[k]],[x,z]=toXZ(q[0],q[1]);if(inside(x,z))edLook(x,z);else $('est').textContent+=' Ce bout est hors de la carte.'};
+function edit(r){const F=r.full??r.segs,P=F.flat();if(P.length<3){$('rmsg').textContent='Cette run est trop courte pour être coupée.';return}ed={r,F,P,a:r.trim?.[0]??0,b:r.trim?.[1]??P.length-1};for(const k of['ea','eb'])$(k).max=P.length-1;$('edit').hidden=false;$('rmain').hidden=true;$('runs').scrollTop=0;edDraw();edFly('b')}
+function edEnd(){if(!ed)return;const r=ed.r;ed=null;undraw('_a');undraw('_b');drawRun(r);$('edit').hidden=true;$('rmain').hidden=false;list()}
+async function edSave(){const{r,F,P,a,b}=ed,old=[r.segs,r.full,r.trim],all=!a&&b===P.length-1;r.segs=all?F:cutSegs(F,a,b);if(all){delete r.full;delete r.trim}else{r.full=F;r.trim=[a,b]}
+  if(await saveRun(r))$('rmsg').textContent=all?'Run gardée au complet.':'Run coupée. Le bout enlevé reste récupérable dans Modifier.';else[r.segs,r.full,r.trim]=old;edEnd()}
+async function importRun(f){try{const d=new DOMParser().parseFromString(await f.text(),'text/xml'),segs=[];for(const t of d.getElementsByTagNameNS('*','trkseg')){let g=[];for(const e of t.getElementsByTagNameNS('*','trkpt')){const v=n=>e.getElementsByTagNameNS('*',n)[0]?.textContent,la=+e.getAttribute('lat'),lo=+e.getAttribute('lon'),el=v('ele'),ti=Date.parse(v('time')??'')/1000;if(!isFinite(la)||!isFinite(lo)||!la)continue;
+      const q=[+la.toFixed(6),+lo.toFixed(6),el!=null&&isFinite(+el)?Math.round(+el):null,Math.round(ti)||0],l=g.at(-1);if(l&&q[3]-l[3]>60&&dist(l,q)>60){segs.push(g);g=[]}g.push(q)}if(g.length)segs.push(g)}
+    if(segs.flat().length<2)throw 1;const nm=[...d.getElementsByTagNameNS('*','trk')][0]?.getElementsByTagNameNS('*','name')[0]?.textContent?.trim(),at=segs[0][0][3]*1000||Date.now();
+    const r={id:'r'+Date.now().toString(36),name:(nm||'Run importée').slice(0,40),at,color:PAL[runs.length%PAL.length],segs};if(!await saveRun(r))return;runs.push(r);runs.sort((x,y)=>y.at-x.at);drawRun(r);list();$('rmsg').textContent='Run importée. Appuie sur Modifier pour couper le début ou la fin.'}
+  catch{$('rmsg').textContent='Je ne peux pas lire ce fichier. Il me faut un fichier .gpx avec une trace.'}}
 function list(){const u=$('ritems');u.textContent='';for(const r of runs){const s=stats(r),li=document.createElement('li'),b=document.createElement('input'),i=document.createElement('small'),w=document.createElement('div'),B=(t,f)=>{const k=document.createElement('button');k.textContent=t;k.onclick=f;w.append(k);return k};
     b.value=r.name;b.maxLength=40;b.setAttribute('aria-label','Nom de la run');b.style.borderLeft='8px solid '+hex(r.color);b.onchange=()=>{r.name=b.value.trim()||r.name;b.value=r.name;saveRun(r)};b.onkeydown=e=>e.key==='Enter'&&b.blur();
     i.textContent=`${n1(s.km)} km, ${Math.round(s.down)} m descendus, ${Math.round(s.up)} m montés, ${clock(s.sec)}`+(s.gap>60?`. Trou de ${clock(s.gap)} dans la trace`:'');w.className='rb';
     B('Voir',()=>{const q=r.segs[0]?.[0];if(r.hide){r.hide=0;saveRun(r);drawRun(r);list()}if(q){const[x,z]=toXZ(q[0],q[1]);if(inside(x,z)){panel('runs');fly(x,z)}else $('rmsg').textContent='Cette run est hors du secteur Boulder. Tu peux quand même l’exporter.'}});
-    B(r.hide?'Afficher':'Cacher',()=>{r.hide=r.hide?0:1;saveRun(r);drawRun(r);list()});B('Exporter',()=>share(r));
+    B(r.hide?'Afficher':'Cacher',()=>{r.hide=r.hide?0:1;saveRun(r);drawRun(r);list()});B('Modifier',()=>edit(r));B('Exporter',()=>share(r));
     arm(B(''),()=>r.id,r.name,async id=>{try{await tx('readwrite',o=>o.delete(id));undraw(id);runs=runs.filter(k=>k.id!==id);list()}catch{$('rmsg').textContent='La suppression n’a pas marché. Réessaie.'}});li.append(b,i,w);u.append(li)}$('rnone').hidden=runs.length>0}
 if(solo&&navigator.geolocation){$('brec').hidden=false;$('brec').onclick=()=>panel('runs');$('runs').querySelector('.x').onclick=()=>panel('runs');
   let sure=0;$('rgo').onclick=()=>{if(!rec?.on){go();return}if(!sure){$('rgo').textContent='Sûr ? Appuie encore';sure=setTimeout(()=>{sure=0;recUi()},3000);return}clearTimeout(sure);sure=0;end()};$('rend').onclick=end;
   $('rlock').onclick=()=>{$('lock').hidden=false;panel('runs')};const un=()=>{clearTimeout(lockT);$('lock').classList.remove('h')};
   $('lock').onpointerdown=()=>{un();$('lock').classList.add('h');lockT=setTimeout(()=>{un();$('lock').hidden=true;dirty=true},2000)};$('lock').onpointerup=$('lock').onpointercancel=un;$('lock').oncontextmenu=e=>e.preventDefault();
+  $('rimp').onclick=()=>$('rfile').click();$('rfile').onchange=async()=>{const f=$('rfile').files[0];if(f)await importRun(f);$('rfile').value=''};
+  for(const k of['a','b']){const e=$('e'+k);e.oninput=()=>edSet(k,e.value);e.onchange=()=>edFly(k);for(const[n,v]of[['m',-1],['p',1]])$('e'+k+n).onclick=()=>{edSet(k,ed[k]+v*Math.max(1,Math.round(ed.P.length/500)));edFly(k)}}
+  $('eok').onclick=edSave;$('eno').onclick=edEnd;
   document.addEventListener('visibilitychange',()=>{if(!rec)return;if(document.hidden)saveRun(rec);else awake()});
   tx('readonly',o=>o.getAll()).then(a=>{const id=store.get('jm-rec',null);for(const r of a){if(r.id===id){rec=r;rec.on=0}else runs.push(r);drawRun(r)}runs.sort((x,y)=>y.at-x.at);list();recUi();if(rec){$('rmsg').textContent='L’app s’est fermée pendant ta run. Continue-la ou termine-la.';if($('runs').hidden)panel('runs')}}).catch(()=>$('rmsg').textContent='Je n’arrive pas à ouvrir tes runs. Ferme l’app et rouvre-la.')}
 
