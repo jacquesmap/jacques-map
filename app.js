@@ -116,17 +116,26 @@ const push=async p=>{if(!db)return;try{await db.doc('points/'+p.id).set({name:p.
 // deux touches pour supprimer, pour éviter les accidents
 function arm(d,id,name,act=remove){let t=0;const rest=()=>{clearTimeout(t);t=0;d.textContent='Supprimer'};rest();d.style.color='#b3221a';if(name)d.setAttribute('aria-label','Supprimer '+name);
   d.onclick=()=>{if(!t){d.textContent='Sûr ?';t=setTimeout(rest,3000);return}rest();act(id())};return rest}
-function remove(id){if(base.some(p=>p.id===id)){gone.push(id);store.set('jm-hide',gone);if(sel?.id===id)close();else draw();return}
+// ---------- revenir en arrière ----------
+// Les 10 dernières choses effacées restent sur le téléphone, même après fermeture. Une run effacée reste dans sa base, marquée r.del.
+let undo=store.get('jm-undo',[]),fresh=0;const back={},drop=e=>{if(e.t==='run')tx('readwrite',o=>o.delete(e.id)).catch(()=>{})};
+const undoUi=()=>{const e=undo.at(-1);$('undo').hidden=!e||!(fresh||!$('list').hidden||!$('runs').hidden&&$('edit').hidden);if(e)$('umsg').textContent='Effacé : '+e.n};
+const trash=e=>{undo.push(e);while(undo.length>10)drop(undo.shift());let ok;while(!(ok=store.set('jm-undo',undo))&&undo.length>1)drop(undo.shift());if(!ok)undo=[];clearTimeout(fresh);fresh=setTimeout(()=>{fresh=0;undoUi()},15000);undoUi();return ok};
+$('ugo').onclick=async()=>{const e=undo.at(-1);if(!e)return;$('ugo').disabled=true;let ok=false;try{ok=await back[e.t](e)}catch{}$('ugo').disabled=false;if(ok===false){$('umsg').textContent='Je n’ai pas pu remettre : '+e.n;return}
+  undo=undo.filter(k=>k!==e);store.set('jm-undo',undo);clearTimeout(fresh);fresh=undo.length?setTimeout(()=>{fresh=0;undoUi()},15000):0;draw();if(solo)list();undoUi()};
+back.base=e=>{gone=gone.filter(i=>i!==e.id);return store.set('jm-hide',gone)};
+back.pt=e=>{const p={...e.p,sent:0};store.set('jm-del',store.get('jm-del',[]).filter(i=>i!==p.id));mine=[...mine.filter(q=>q.id!==p.id),p].sort((a,b)=>(a.at||0)-(b.at||0));if(!keep()){mine=mine.filter(q=>q!==p);return false}push(p)};
+function remove(id){const it=all().find(p=>p.id===id);if(!it)return;trash(it.k?{t:'base',id,n:it.name}:{t:'pt',p:it,n:it.name});if(it.k){gone.push(id);store.set('jm-hide',gone);if(sel?.id===id)close();else draw();return}
   mine=mine.filter(p=>p.id!==id);const later=()=>store.set('jm-del',[...store.get('jm-del',[]),id]);if(db)db.doc('points/'+id).delete().catch(later);else later();keep();if(sel?.id===id)close();draw()}
 function open(p){sel=p;const[x,z]=toXZ(p.lat,p.lon),t=terrain(x,z);
   $('iname').textContent=p.name||'Cet endroit';$('icoord').textContent=p.lat.toFixed(5)+', '+p.lon.toFixed(5);
   $('ialt').textContent=Math.round(t.alt).toLocaleString('fr-CA')+' m';$('isl').textContent=Math.round(t.slope)+'°';$('ias').textContent=t.dir;
-  $('save').hidden=!p.id;$('hint').hidden=!!p.id;$('del').hidden=!p.id;calmDel();$('pname').value=p.name||'';$('info').hidden=false;$('list').hidden=$('lays').hidden=$('runs').hidden=true;$('bpts').ariaPressed=$('blay').ariaPressed=$('brec').ariaPressed='false';draw()}
+  $('save').hidden=!p.id;$('hint').hidden=!!p.id;$('del').hidden=!p.id;calmDel();$('pname').value=p.name||'';$('info').hidden=false;$('list').hidden=$('lays').hidden=$('runs').hidden=true;$('bpts').ariaPressed=$('blay').ariaPressed=$('brec').ariaPressed='false';undoUi();draw()}
 function close(){sel=null;$('info').hidden=true;draw()}
 const calmDel=arm($('del'),()=>sel?.id);$('info').querySelector('.x').onclick=close;
 $('save').onsubmit=e=>{e.preventDefault();const k=base.find(q=>q.id===sel?.id);if(k){const n=$('pname').value.trim();$('pname').blur();if(n){k.name=n;if(!rename(k.id,n)){$('iname').textContent='Le téléphone refuse d’enregistrer';return}}close();return}const p=mine.find(q=>q.id===sel?.id);if(!p)return;p.name=$('pname').value.trim()||p.name;p.sent=0;keep();push(p);$('pname').blur();close()};
 function add(lat,lon){const p={id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:'Spot '+(mine.length+1),lat,lon,at:Date.now()};mine.push(p);if(!lay.pts)$('lpts').click();if(!keep())$('sync').textContent='Ce téléphone refuse de garder les points.';push(p);open({...p});$('pname').select()}
-const panel=n=>{for(const[q,b]of[['list','bpts'],['lays','blay'],['runs','brec']]){const o=q===n&&$(q).hidden;$(q).hidden=!o;$(b).ariaPressed=String(o)}if(sel){sel=null;draw()}$('info').hidden=true};
+const panel=n=>{for(const[q,b]of[['list','bpts'],['lays','blay'],['runs','brec']]){const o=q===n&&$(q).hidden;$(q).hidden=!o;$(b).ariaPressed=String(o)}if(sel){sel=null;draw()}$('info').hidden=true;undoUi()};
 $('bpts').onclick=()=>panel('list');$('blay').onclick=()=>panel('lays');$('lays').querySelector('.x').onclick=()=>panel('lays');
 $('list').querySelector('.x').onclick=()=>panel('list');
 
@@ -140,12 +149,11 @@ $('gpx').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)re
   const x=new DOMParser().parseFromString(await f.text(),'text/xml'),raw=[...x.querySelectorAll('trkpt,rtept')].map(p=>[+p.getAttribute('lat'),+p.getAttribute('lon')]).filter(p=>isFinite(p[0])&&isFinite(p[1]));
   if(raw.length<2){$('gmsg').textContent='Je ne trouve pas de trace dans ce fichier.';return}
   const o=[raw[0]];let km=0;for(let i=1;i<raw.length;i++){km+=dist(raw[i-1],raw[i]);if(dist(o.at(-1),raw[i])>8)o.push(raw[i])}
-  if(track(o)){back();rename('l:gpx');const ok=store.set('jm-gpx',o);$('gmsg').textContent='Trace affichée : '+(km/1000).toFixed(1).replace('.',',')+' km.'+(ok?'':' Trop grosse pour être gardée après fermeture.')}else{track(null);$('gmsg').textContent='Cette trace est hors du secteur Boulder.'}};
+  const was=oldGpx();if(track(o)){if(was)trash(was);rename('l:gpx');const ok=store.set('jm-gpx',o);$('gmsg').textContent='Trace affichée : '+(km/1000).toFixed(1).replace('.',',')+' km.'+(ok?'':' Trop grosse pour être gardée après fermeture.')}else{track(was?.o);$('gmsg').textContent='Cette trace est hors du secteur Boulder.'}};
 document.querySelector('label.f').onkeydown=e=>{if(e.key==='Enter'||e.key===' ')$('gpx').click()};
-// la dernière trace retirée reste sur le téléphone, avec son nom, pour pouvoir la remettre
-const back=()=>$('regpx').hidden=!!line||!store.get('jm-gpx-old',null);
-$('nogpx').onclick=()=>{const o=store.get('jm-gpx',null);store.set('jm-gpx',null);const kept=o&&store.set('jm-gpx-old',{o,n:names['l:gpx']});rename('l:gpx');track(null);back();$('gmsg').textContent=kept?'Trace retirée. Tu peux la remettre.':''};
-$('regpx').onclick=()=>{const k=store.get('jm-gpx-old',null);if(!k)return;if(!track(k.o)){$('gmsg').textContent='Je ne peux pas remettre cette trace.';return}store.set('jm-gpx-old',null);const ok=store.set('jm-gpx',k.o);if(k.n)rename('l:gpx',k.n);back();$('gmsg').textContent=ok?'Trace remise.':'Trace remise, mais trop grosse pour être gardée après fermeture.'};
+const oldGpx=()=>{const o=store.get('jm-gpx',null);return o&&{t:'gpx',o,g:names['l:gpx'],n:names['l:gpx']??'Trace GPX'}};
+$('nogpx').onclick=()=>{const e=oldGpx();store.set('jm-gpx',null);if(e)trash(e);rename('l:gpx');track(null);$('gmsg').textContent=''};
+back.gpx=e=>{const cur=oldGpx();if(!track(e.o))return false;if(!store.set('jm-gpx',e.o)){track(cur?.o);return false}rename('l:gpx',e.g);if(cur)undo.unshift(cur)};
 
 // ---------- couches ----------
 const LEG={1:['Pente',[['0-10','#2f8fee'],['10-25','#35b562'],['25-30','#fddb29'],['30-35','#f78014'],['35-40','#de2121','#fff'],['40-45','#7a2ba6','#fff'],['45+','#291a4d','#fff']],'En degrés, moyenne sur environ 60 m. Les petites falaises ne paraissent pas. Bleu et vert : la pente est douce ici, mais une avalanche peut venir d’en haut.'],
@@ -153,11 +161,11 @@ const LEG={1:['Pente',[['0-10','#2f8fee'],['10-25','#35b562'],['25-30','#fddb29'
 const setOv=v=>{U.ov.value=v;$('bslope').ariaPressed=String(v===1);$('basp').ariaPressed=String(v===2);$('leg').hidden=!v;if(v){const d=$('leg').firstElementChild;d.textContent='';for(const[t,b,c]of LEG[v][1]){const s=document.createElement('span');s.textContent=t;s.style.background=b;if(c)s.style.color=c;d.append(s)}$('leg').lastElementChild.textContent=LEG[v][2]}store.set('jm-ov',v);dirty=true};
 const setBg=async v=>{try{const t=await load(v==='hiver'?'hiver':'ete');bg=v;U.sat.value=t;U.mode.value=BG.indexOf(v);store.set('jm-bg',v);for(const b of $('bgs').children)b.ariaPressed=String(b.dataset.b===v);dirty=true}catch{$('lmsg').textContent='Ce fond ne s’est pas chargé. Réessaie avec du réseau.'}};
 for(const b of $('bgs').children)b.onclick=()=>{$('lmsg').textContent='';setBg(b.dataset.b)};
-const run={ski:[],skidoo:[]},lms=[];{
+const run={ski:[],skidoo:[]},lms=[];let mkLine;{
   const mk=(c,w,o)=>{const m=new LineMaterial({color:c,linewidth:w,depthWrite:false});lms.push(m);return m};
-  for(const[k,c]of[['skidoo',0x1668e3],['ski',0xff2f86]]){const up=k==='ski'?10:7,ms=[[mk(0xffffff,6.5,0),0],[mk(c,3.8,-4),1]];
+  mkLine=k=>{const c=k==='ski'?0xff2f86:0x1668e3,up=k==='ski'?10:7,ms=[[mk(0xffffff,6.5,0),0],[mk(c,3.8,-4),1]];
     for(const seg of trip?.[k]??[]){const a=[];for(let i=0;i<seg.length;i++){const A=toXZ(...seg[i]),B=i?toXZ(...seg[i-1]):A,n=i?Math.max(1,Math.ceil(Math.hypot(A[0]-B[0],A[1]-B[1])/15)):1;for(let q=1;q<=n;q++){const x=B[0]+(A[0]-B[0])*q/n,z=B[1]+(A[1]-B[1])*q/n;a.push(x,hAt(x,z)+up,z)}}
-      const g=new LineGeometry();g.setPositions(a);for(const[m,o]of ms){const l=new Line2(g,m);l.renderOrder=(k==='ski'?3:1)+o;l.frustumCulled=false;scene.add(l);run[k].push(l)}}}}
+      const g=new LineGeometry();g.setPositions(a);for(const[m,o]of ms){const l=new Line2(g,m);l.renderOrder=(k==='ski'?3:1)+o;l.frustumCulled=false;scene.add(l);run[k].push(l)}}};mkLine('skidoo');mkLine('ski')}
 const setLay=(k,v)=>{lay[k]=v;$('l'+k).ariaChecked=String(!!v);store.set('jm-lay',lay);U.cont.value=lay.cont;for(const n of['ski','skidoo'])for(const l of run[n])l.visible=!!lay[n];draw()};
 for(const k of['cont','ski','skidoo','pts'])$('l'+k).onclick=()=>setLay(k,lay[k]?0:1);
 $('bslope').onclick=()=>setOv(U.ov.value===1?0:1);$('basp').onclick=()=>setOv(U.ov.value===2?0:2);
@@ -259,10 +267,10 @@ const edSet=(k,v)=>{if(!ed)return;v=Math.round(+v);if(k==='a')ed.a=Math.max(0,Ma
 // vue presque d'en haut, le point au-dessus du panneau
 const edLook=(x,z)=>{const f=C.target.clone().sub(cam.position).setY(0);f.lengthSq()>1?f.normalize():f.set(0,0,-1);const t=new T.Vector3(x,0,z).addScaledVector(f,-520);t.y=hAt(x,z);look(t.clone().addScaledVector(f,-900).add(new T.Vector3(0,2300,0)),t)};
 const edFly=k=>{if(!ed)return;const q=ed.P[ed[k]],[x,z]=toXZ(q[0],q[1]);if(inside(x,z))edLook(x,z);else $('est').textContent+=' Ce bout est hors de la carte.'};
-const edOpen=(name,trim)=>{$('en').value=name;$('etrim').hidden=!trim;$('emsg').textContent='';$('edit').hidden=false;$('rmain').hidden=true;$('runs').scrollTop=0};
+const edOpen=(name,trim)=>{setTimeout(undoUi);$('en').value=name;$('etrim').hidden=!trim;$('emsg').textContent='';$('edit').hidden=false;$('rmain').hidden=true;$('runs').scrollTop=0};
 function edit(r){const F=r.full??r.segs,P=F.flat(),trim=P.length>2;ed={r,F,P,trim,a:r.trim?.[0]??0,b:r.trim?.[1]??P.length-1};edOpen(r.name,trim);if(trim){for(const k of['ea','eb'])$(k).max=P.length-1;edDraw();edFly('b')}}
 const editName=(name,save)=>{ed={save};edOpen(name,false);$('en').focus();$('en').select()};
-function edEnd(){if(!ed)return;const r=ed.r;ed=null;$('en').blur();if(r){undraw('_a');undraw('_b');drawRun(r)}$('edit').hidden=true;$('rmain').hidden=false;list()}
+function edEnd(){if(!ed)return;const r=ed.r;ed=null;$('en').blur();if(r){undraw('_a');undraw('_b');drawRun(r)}$('edit').hidden=true;$('rmain').hidden=false;list();undoUi()}
 async function edSave(){if(!ed)return;const n=$('en').value.trim(),no=()=>$('emsg').textContent='Le téléphone refuse d’enregistrer. Libère de l’espace.';if(ed.save){if(n&&ed.save(n)===false){no();return}$('rmsg').textContent='';edEnd();return}
   const{r,F,P,a,b,trim}=ed,old=[r.name,r.segs,r.full,r.trim],was=old[3]??[0,P.length-1],moved=trim&&(a!==was[0]||b!==was[1]),all=!a&&b===P.length-1;r.name=n||r.name;
   if(moved){r.segs=all?F:cutSegs(F,a,b);if(all){delete r.full;delete r.trim}else{r.full=F;r.trim=[a,b]}}
@@ -278,12 +286,13 @@ function list(){const u=$('ritems');u.textContent='';for(const r of runs){const 
     i.textContent=`${n1(s.km)} km, ${Math.round(s.down)} m descendus, ${Math.round(s.up)} m montés, ${clock(s.sec)}`+(s.gap>60?`. Trou de ${clock(s.gap)} dans la trace`:'');w.className='rb';
     B('Voir',()=>{const q=r.segs[0]?.[0];if(r.hide){r.hide=0;saveRun(r);drawRun(r);list()}if(q){const[x,z]=toXZ(q[0],q[1]);if(inside(x,z)){panel('runs');fly(x,z)}else $('rmsg').textContent='Cette run est hors du secteur Boulder. Tu peux quand même l’exporter.'}});
     B(r.hide?'Afficher':'Cacher',()=>{r.hide=r.hide?0:1;saveRun(r);drawRun(r);list()});B('Modifier',()=>edit(r));B('Exporter',()=>share(r));
-    arm(B(''),()=>r.id,r.name,async id=>{try{await tx('readwrite',o=>o.delete(id));undraw(id);runs=runs.filter(k=>k.id!==id);list()}catch{$('rmsg').textContent='La suppression n’a pas marché. Réessaie.'}});li.append(b,i,w);u.append(li)}// les lignes d'avant : celles collées avec les points, et la trace GPX rose
+    arm(B(''),()=>r.id,r.name,async id=>{try{r.del=1;await tx('readwrite',o=>o.put(r));undraw(id);runs=runs.filter(k=>k.id!==id);trash({t:'run',id,n:r.name});list()}catch{$('rmsg').textContent='La suppression n’a pas marché. Réessaie.';delete r.del}});li.append(b,i,w);u.append(li)}
+  // les lignes d'avant : celles collées avec les points, et la trace GPX rose
   const old=(id,def,color,segs,shown,hide,del)=>{const name=names[id]??def;const s=stats({segs}),li=document.createElement('li'),b=document.createElement('b'),i=document.createElement('small'),w=document.createElement('div'),B=(t,f)=>{const k=document.createElement('button');k.textContent=t;k.onclick=f;w.append(k);return k};
     b.textContent=name;b.style.borderColor=color;i.textContent=`${n1(s.km)} km, ${Math.round(s.down)} m descendus`;w.className='rb';
     B('Voir',()=>{if(!shown)hide?.();const q=segs[0]?.[0];if(q){const[x,z]=toXZ(q[0],q[1]);if(inside(x,z)){panel('runs');fly(x,z)}}});if(hide)B(shown?'Cacher':'Afficher',()=>{hide();list()});
     B('Modifier',()=>editName(name,n=>{if(!rename(id,n))return false;lineNames()}));arm(B(''),()=>0,name,()=>{if(del()===false)$('rmsg').textContent='La suppression n’a pas marché. Réessaie.';list()});li.append(b,i,w);u.append(li)};
-  for(const[k,name,c]of[['ski','Descente en ski','#ff2f86'],['skidoo','Trajets en skidoo','#1668e3']])if(trip?.[k]?.length)old('l:'+k,name,c,trip[k],lay[k],()=>setLay(k,lay[k]?0:1),()=>{const was=trip[k];trip[k]=[];if(!store.set('jm-trip',trip)){trip[k]=was;return false}for(const l of run[k]){scene.remove(l);l.geometry.dispose()}run[k]=[];$('l'+k).hidden=true;dirty=true});
+  for(const[k,name,c]of[['ski','Descente en ski','#ff2f86'],['skidoo','Trajets en skidoo','#1668e3']])if(trip?.[k]?.length)old('l:'+k,name,c,trip[k],lay[k],()=>setLay(k,lay[k]?0:1),()=>{const was=trip[k];trip[k]=[];if(!store.set('jm-trip',trip)){trip[k]=was;return false}trash({t:'line',k,segs:was,n:names['l:'+k]??name});for(const l of run[k]){scene.remove(l);l.geometry.dispose()}run[k]=[];$('l'+k).hidden=true;dirty=true});
   const g=line&&store.get('jm-gpx',null);if(g)old('l:gpx','Trace GPX','#ff3d8b',[g],1,null,()=>$('nogpx').onclick());
   $('rnone').hidden=u.children.length>0}
 if(solo&&navigator.geolocation){$('brec').hidden=false;$('brec').onclick=()=>{if(!ed)list();panel('runs')};$('runs').querySelector('.x').onclick=()=>panel('runs');
@@ -294,7 +303,10 @@ if(solo&&navigator.geolocation){$('brec').hidden=false;$('brec').onclick=()=>{if
   for(const k of['a','b']){const e=$('e'+k);e.oninput=()=>edSet(k,e.value);e.onchange=()=>edFly(k);for(const[n,v]of[['m',-1],['p',1]])$('e'+k+n).onclick=()=>{edSet(k,ed[k]+v*Math.max(1,Math.round(ed.P.length/500)));edFly(k)}}
   $('eok').onclick=edSave;$('en').onkeydown=e=>{if(e.key==='Enter')$('en').blur()};$('eno').onclick=edEnd;
   document.addEventListener('visibilitychange',()=>{if(!rec)return;if(document.hidden)saveRun(rec);else awake()});
-  tx('readonly',o=>o.getAll()).then(a=>{const id=store.get('jm-rec',null);for(const r of a){if(r.id===id){rec=r;rec.on=0}else runs.push(r);drawRun(r)}runs.sort((x,y)=>y.at-x.at);list();recUi();if(rec){$('rmsg').textContent='L’app s’est fermée pendant ta run. Continue-la ou termine-la.';if($('runs').hidden)panel('runs')}}).catch(()=>$('rmsg').textContent='Je n’arrive pas à ouvrir tes runs. Ferme l’app et rouvre-la.')}
+  tx('readonly',o=>o.getAll()).then(a=>{const id=store.get('jm-rec',null);for(const r of a){if(r.del){if(!undo.some(e=>e.id===r.id))drop(r.id?{t:'run',id:r.id}:{});continue}if(r.id===id){rec=r;rec.on=0}else runs.push(r);drawRun(r)}runs.sort((x,y)=>y.at-x.at);list();recUi();if(rec){$('rmsg').textContent='L’app s’est fermée pendant ta run. Continue-la ou termine-la.';if($('runs').hidden)panel('runs')}}).catch(()=>$('rmsg').textContent='Je n’arrive pas à ouvrir tes runs. Ferme l’app et rouvre-la.')}
+
+back.line=e=>{if(!trip)return false;const had=trip[e.k];undo=undo.filter(q=>q!==e);store.set('jm-undo',undo);trip[e.k]=e.segs;if(!store.set('jm-trip',trip)){trip[e.k]=had;undo.push(e);store.set('jm-undo',undo);return false}for(const l of run[e.k]){scene.remove(l);l.geometry.dispose()}run[e.k]=[];mkLine(e.k);$('l'+e.k).hidden=false;setLay(e.k,1)};
+back.run=async e=>{const r=await tx('readonly',o=>o.get(e.id));if(!r)return false;delete r.del;if(!await saveRun(r))return false;runs=[...runs.filter(k=>k.id!==r.id),r].sort((x,y)=>y.at-x.at);drawRun(r)};
 
 // ---------- hors ligne ----------
 if(solo&&'serviceWorker'in navigator){const o=$('off');o.hidden=false;const old=navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(old&&!sel&&!rec?.on&&performance.now()<20000)location.reload()});navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(async()=>{const k=await navigator.storage?.persist?.().catch(()=>false);o.textContent='Prête hors ligne : la carte est sur ton téléphone.'+(k?'':' Ouvre-la depuis l’écran d’accueil pour qu’elle y reste.')}).catch(()=>o.textContent='Pas encore prête hors ligne. Rouvre-la avec du réseau.')}
@@ -312,7 +324,7 @@ function frame(now){requestAnimationFrame(frame);if(!$('lock').hidden)return;
   drawMe();
   $('north').firstElementChild.style.transform=`rotate(${C.getAzimuthalAngle()}rad)`;
 }
-setOv(store.get('jm-ov',0));for(const k of['cont','ski','skidoo','pts'])setLay(k,lay[k]);setBg(bg);const g0=store.get('jm-gpx',null);if(g0)track(g0);back();draw();
+setOv(store.get('jm-ov',0));for(const k of['cont','ski','skidoo','pts'])setLay(k,lay[k]);setBg(bg);const g0=store.get('jm-gpx',null);if(g0)track(g0);{const o=store.get('jm-gpx-old',null);if(o&&store.set('jm-undo',[{t:'gpx',o:o.o,g:o.n,n:o.n??'Trace GPX'},...undo])){undo=store.get('jm-undo',[]);store.set('jm-gpx-old',null)}}draw();
 requestAnimationFrame(frame);bar(100,'C’est parti !');
 self.jm={cam,C,hit,terrain,toXZ,toLL,R,redraw:()=>dirty=true};
 setTimeout(()=>{$('splash').style.opacity=0;setTimeout(()=>$('splash').remove(),500)},400);

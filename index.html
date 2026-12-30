@@ -62,6 +62,7 @@ button,label.f{border:0;background-color:transparent;min-height:44px;cursor:poin
 .el{display:block;font-weight:600;margin-top:8px}.er{display:grid;grid-template-columns:44px 1fr 44px;gap:8px;align-items:center}.er button{height:44px;border-radius:10px;background:#e2f1f9;font-size:22px;padding:0}.er input{width:100%;height:44px;accent-color:var(--red)}
 .rb{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.rb button{background:#e2f1f9;border-radius:10px;font-size:13px;padding:0}
 #lock{position:fixed;inset:0;background:#000;color:#cfd8df;z-index:8;display:grid;place-content:center;justify-items:center;text-align:center;gap:8px;touch-action:none;padding:24px}#lock b{font:52px/1 Titan,Fig,sans-serif}#lock p{margin:40px 0 0;font-size:15px;color:#93a1ad}#lock.h p{color:#fff}
+#undo{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;font-size:14px;font-weight:600}#undo span{flex:1;overflow-wrap:anywhere}#undo button{white-space:nowrap}
 #mebox{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;font-size:14px;font-weight:600}#mebox span{flex:1}
 textarea{width:100%;border:2px solid #c4d3de;border-radius:12px;padding:8px;font:16px Fig,sans-serif;margin-bottom:8px;-webkit-user-select:text;user-select:text}
 #ring{position:fixed;width:84px;height:84px;margin:-42px;border-radius:50%;pointer-events:none;opacity:0;border:6px solid var(--red);background:#ffffff40}
@@ -88,6 +89,7 @@ textarea{width:100%;border:2px solid #c4d3de;border-radius:12px;padding:8px;font
 <button id="brec" hidden aria-pressed="false" aria-label="Mes runs"><i></i></button>
 <div id="lock" hidden><b id="ltime"></b><span id="lstat"></span><p>Maintiens 2 secondes pour déverrouiller</p></div>
 <div id="ui">
+ <div id="undo" hidden><span id="umsg" role="status"></span><button id="ugo" class="go">Revenir en arrière</button></div>
  <div id="mebox" hidden><span id="mmsg" role="status"></span><button id="mhere" class="go">Marquer ici</button></div>
  <section id="info" class="card" hidden><button class="x" aria-label="Fermer">×</button><h2 id="iname"></h2><div class="sm" id="icoord"></div>
   <div class="nums"><div><b id="ialt"></b><span>altitude</span></div><div><b id="isl"></b><span>pente moyenne</span></div><div><b id="ias"></b><span>orientation</span></div></div>
@@ -101,7 +103,7 @@ textarea{width:100%;border:2px solid #c4d3de;border-radius:12px;padding:8px;font
  <section id="lays" class="card" hidden style="position:relative"><button class="x" aria-label="Fermer">×</button><h2>Couches</h2><div id="bgs"><button data-b="hiver">Hiver</button><button data-b="ete">Été</button><button data-b="topo">Topo</button></div>
   <button class="sw" role="switch" id="lcont"><span>Courbes de niveau<small>Aux 20 m, plus foncées aux 100 m</small></span></button><button class="sw" role="switch" id="lski"><span><b style="color:#d6135f">Descente en ski</b><small>29 décembre : 3,7 km, 940 m de dénivelé</small></span></button><button class="sw" role="switch" id="lskidoo"><span><b style="color:#1257c4">Trajets en skidoo</b><small>29 décembre, d’après ton GPX</small></span></button><button class="sw" role="switch" id="lpts"><span>Mes points</span></button><p class="sm" id="off" hidden style="margin:6px 0 0">Je prépare le hors ligne…</p><p class="sm" id="lmsg" role="status" style="margin:0"></p></section>
  <section id="list" class="card" hidden><button class="x" aria-label="Fermer">×</button><h2>Mes points</h2><div class="sm" id="sync">Appuie 2,5 secondes sur la montagne pour en ajouter un.</div><ul id="items"></ul>
-  <div class="row"><label class="f alt" tabindex="0">Ajouter une trace GPX<input id="gpx" type="file" hidden></label><button class="alt" id="nogpx" hidden>Retirer la trace</button><button class="alt" id="regpx" hidden>Remettre la trace</button></div><div class="row" style="margin-top:8px"><button class="alt" id="move" hidden>Copier mes points</button></div><div id="paste" hidden style="margin-top:8px"><textarea id="ptxt" rows="3" aria-label="Texte copié de Jacques Map" placeholder="Colle ici le texte copié"></textarea><button class="go" id="pgo">Ajouter</button></div><p class="sm" id="gmsg" role="status"></p>
+  <div class="row"><label class="f alt" tabindex="0">Ajouter une trace GPX<input id="gpx" type="file" hidden></label><button class="alt" id="nogpx" hidden>Retirer la trace</button></div><div class="row" style="margin-top:8px"><button class="alt" id="move" hidden>Copier mes points</button></div><div id="paste" hidden style="margin-top:8px"><textarea id="ptxt" rows="3" aria-label="Texte copié de Jacques Map" placeholder="Colle ici le texte copié"></textarea><button class="go" id="pgo">Ajouter</button></div><p class="sm" id="gmsg" role="status"></p>
   <p class="sm">Relief : RNCan, 30 m. Images : Copernicus Sentinel-2, 10 m (hiver : 30 mars 2023, été : 24 août 2025).</p></section>
  <div id="leg" hidden><div></div><p></p></div>
  <nav id="dock">
