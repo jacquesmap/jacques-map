@@ -14,20 +14,20 @@ try{await start()}catch(e){console.error(e);bar(0,'La carte 3D ne s’ouvre pas.
 async function start(){
 bar(15);
 const need=async f=>{const r=await fetch('fond1/'+f);if(!r.ok)throw Error(f);return r};
-const [M,raw]=await Promise.all([need('relief.json').then(r=>r.json()),need('relief.bin').then(r=>r.arrayBuffer())]);
+const [M,raw]=await Promise.all([need('relief2.json').then(r=>r.json()),need('relief2.bin').then(r=>r.arrayBuffer())]);
 bar(45,'On déneige le stationnement…');
 const {nx:NX,nz:NZ,step:S,x0:X0,z0:Z0}=M,X1=X0+(NX-1)*S,Z1=Z0+(NZ-1)*S;
 
 // ---------- relief ---------- (chaque altitude est prédite par ses voisines, on garde l'écart en décimètres)
-const hgt=new Float32Array(NX*NZ),norm=new Uint8Array(NX*NZ*4);
+const hgt=new Int16Array(NX*NZ),norm=new Uint8Array(NX*NZ*2);
 {const big=new Int16Array(raw,0,M.esc),sm=new Int8Array(raw,M.esc*2),q=new Int32Array(NX*NZ);let e=0;
- for(let i=0,r=0;r<NZ;r++)for(let c=0;c<NX;c++,i++){const d=sm[i];q[i]=(d===-128?big[e++]:d)+(r&&c?q[i-1]+q[i-NX]-q[i-NX-1]:c?q[i-1]:r?q[i-NX]:0);hgt[i]=q[i]/10}}
+ for(let i=0,r=0;r<NZ;r++)for(let c=0;c<NX;c++,i++){const d=sm[i];q[i]=(d===-128?big[e++]:d)+(r&&c?q[i-1]+q[i-NX]-q[i-NX-1]:c?q[i-1]:r?q[i-NX]:0);hgt[i]=q[i]}}
 const cl=(v,a,b)=>v<a?a:v>b?b:v;
-const gE=(r,c)=>{const w=c?c-1:0,e=c<NX-1?c+1:c;return(hgt[r*NX+e]-hgt[r*NX+w])/((e-w)*S)},gN=(r,c)=>{const n=r?r-1:0,s=r<NZ-1?r+1:r;return(hgt[n*NX+c]-hgt[s*NX+c])/((s-n)*S)};
-for(let i=0,r=0;r<NZ;r++)for(let c=0;c<NX;c++,i+=4){const x=gE(r,c),y=gN(r,c),l=1/Math.sqrt(x*x+y*y+1);norm[i]=(-x*l*.5+.5)*255;norm[i+1]=(-y*l*.5+.5)*255;norm[i+2]=l*255;norm[i+3]=255}
+const gE=(r,c)=>{const w=c?c-1:0,e=c<NX-1?c+1:c;return(hgt[r*NX+e]-hgt[r*NX+w])/((e-w)*S*10)},gN=(r,c)=>{const n=r?r-1:0,s=r<NZ-1?r+1:r;return(hgt[n*NX+c]-hgt[s*NX+c])/((s-n)*S*10)};
+for(let i=0,r=0;r<NZ;r++)for(let c=0;c<NX;c++,i+=2){const x=gE(r,c),y=gN(r,c),l=1/Math.sqrt(x*x+y*y+1);norm[i]=(-x*l*.5+.5)*255;norm[i+1]=(-y*l*.5+.5)*255}
 const bil=(f,x,z)=>{const c=cl((x-X0)/S,0,NX-1.001),r=cl((z-Z0)/S,0,NZ-1.001),i=c|0,j=r|0,u=c-i,v=r-j;return(f(j,i)*(1-u)+f(j,i+1)*u)*(1-v)+(f(j+1,i)*(1-u)+f(j+1,i+1)*u)*v};
-const hN=(r,c)=>hgt[r*NX+c],hAt=(x,z)=>bil(hN,x,z);
-const poly=(c,u,v)=>c[0]*u+c[1]*v+c[2]*u*u+c[3]*u*v+c[4]*v*v+c[5]*u*u*v;
+const hN=(r,c)=>hgt[r*NX+c]/10,hAt=(x,z)=>bil(hN,x,z);
+const poly=(c,u,v)=>c[0]*u+c[1]*v+c[2]*u*u+c[3]*u*v+c[4]*v*v+c[5]*u*u*v+c[6]*u*v*v+c[7]*u*u*u+c[8]*v*v*v;
 const toXZ=(lat,lon)=>{const u=lon-M.lon,v=lat-M.lat;return[poly(M.fx,u,v),-poly(M.fy,u,v)]};
 const toLL=(x,z)=>{let la=0,lo=0,a=x,b=z;for(let i=0;i<3;i++){const u=a/1e4,v=-b/1e4;la+=poly(M.iy,u,v);lo+=poly(M.ix,u,v);const q=toXZ(M.lat+la,M.lon+lo);a=x-q[0];b=z-q[1]}return[M.lat+la,M.lon+lo]};
 const inside=(x,z)=>x>X0&&x<X1&&z>Z0&&z<Z1;
@@ -39,21 +39,21 @@ T.ColorManagement.enabled=false;
 const cv=$('c'),R=new T.WebGLRenderer({canvas:cv,antialias:true,powerPreference:'high-performance'});
 R.setPixelRatio(Math.min(devicePixelRatio,2));R.outputColorSpace=T.LinearSRGBColorSpace;R.setClearColor(0xa9d8ef);
 const scene=new T.Scene(),cam=new T.PerspectiveCamera(45,1,15,130000);
-const nt=new T.DataTexture(norm,NX,NZ,T.RGBAFormat);nt.minFilter=nt.magFilter=T.LinearFilter;nt.needsUpdate=true;
+const nt=new T.DataTexture(norm,NX,NZ,T.RGFormat);nt.minFilter=nt.magFilter=T.LinearFilter;nt.needsUpdate=true;
 bar(60,'On cire les skis…');
-const tex={},load=n=>tex[n]??=new T.TextureLoader().loadAsync('fond1/'+n+'.jpg').then(async t=>{await t.image.decode?.().catch(()=>{});t.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy());t.colorSpace=T.NoColorSpace;return t}).catch(e=>{delete tex[n];throw e});
+const tex={},load=n=>tex[n]??=new T.TextureLoader().loadAsync('fond1/'+n+'2.jpg').then(async t=>{await t.image.decode?.().catch(()=>{});t.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy());t.colorSpace=T.NoColorSpace;return t}).catch(e=>{delete tex[n];throw e});
 const BG=['hiver','ete','topo'];let bg=BG.includes(store.get('jm-bg'))?store.get('jm-bg'):'hiver';
 const sat=await load(bg==='hiver'?'hiver':'ete');
 bar(85,'On cire les skis…');
 const U={sat:{value:sat},nt:{value:nt},G:{value:new T.Vector4(X0,Z0,NX,NZ)},mode:{value:0},cont:{value:1},ov:{value:0}};
 const blank=new T.DataTexture(new Uint8Array([0,0,0,255]),1,1);blank.needsUpdate=true;
-const mkMat=(x,z)=>new T.ShaderMaterial({uniforms:{...U,det:{value:blank},has:{value:0},D:{value:new T.Vector2(x,z)}},side:T.DoubleSide,vertexShader:`attribute vec3 g;attribute float h;varying vec3 p;varying float d;void main(){p=vec3(modelMatrix[3].x+g.x,h,modelMatrix[3].z+g.y);vec4 m=viewMatrix*vec4(p.x,h-g.z,p.z,1.);d=-m.z;gl_Position=projectionMatrix*m;}`,
+const mkMat=(x,z)=>new T.ShaderMaterial({uniforms:{...U,det:{value:blank},has:{value:0},D:{value:new T.Vector2(x,z)}},side:T.DoubleSide,vertexShader:`attribute vec3 g;attribute float h;varying vec3 p;varying float d;void main(){p=vec3(modelMatrix[3].x+g.x,h*.1,modelMatrix[3].z+g.y);vec4 m=viewMatrix*vec4(p.x,p.y-g.z,p.z,1.);d=-m.z;gl_Position=projectionMatrix*m;}`,
 fragmentShader:`uniform sampler2D sat,nt,det;uniform vec4 G;uniform vec2 D;uniform float has,mode,cont,ov;varying vec3 p;varying float d;
 float ln(float st,float w){float q=p.y/st;float g=max(fwidth(q),1e-5);return (1.-smoothstep(w-.5,w+.5,abs(fract(q-.5)-.5)/g))*(1.-smoothstep(.12,.3,g));}
 vec3 hue(float h){return clamp(abs(mod(h*6.+vec3(0.,4.,2.),6.)-3.)-1.,0.,1.);}
 void main(){
  vec2 g=(p.xz-G.xy)/30.;vec2 uv=g/(G.zw-1.);uv.y=1.-uv.y;vec2 t=(g+.5)/G.zw;vec2 w=(p.xz-D)/9000.;
- vec3 q=texture2D(nt,t).xyz;vec3 n=normalize(vec3(q.x*2.-1.,q.y*2.-1.,q.z));
+ vec2 q=texture2D(nt,t).xy*2.-1.;vec3 n=vec3(q,sqrt(max(1.-dot(q,q),.0001)));
  vec3 s=mix(texture2D(sat,uv).rgb,texture2D(det,vec2(w.x,1.-w.y)).rgb,has);
  float sun=dot(n,normalize(vec3(-.55,.6,.62)));
  vec3 c=s*(.80+.32*sun);
@@ -81,13 +81,13 @@ const K=100,LV=[],chunks=[],tiles=[];
   side.forEach((f,s)=>{for(let k=0;k<K;k+=st){const q=f(k),r=f(k+st),o=w*w+s*w+k;ix.push(q,r,o,o,r,o+st)}});LV.push([a,ix.length-a])}
  const ga=new T.BufferAttribute(new Float32Array(g),3),ia=new T.BufferAttribute(new Uint16Array(ix),1),vn=w*w+4*w,T3=9000;
  for(let r=0;r<(Z1-Z0)/T3;r++)for(let c=0;c<(X1-X0)/T3;c++)tiles.push({c,r,x:X0+c*T3,z:Z0+r*T3,m:mkMat(X0+c*T3,Z0+r*T3),on:'',bad:0});
- for(let a=0;a<NZ-1;a+=K)for(let b=0;b<NX-1;b+=K){const h=new Float32Array(vn);let lo=1e9,hi=0;for(let j=0;j<w;j++)for(let i=0;i<w;i++){const y=h[j*w+i]=hgt[(a+j)*NX+b+i];if(y<lo)lo=y;if(y>hi)hi=y}
+ for(let a=0;a<NZ-1;a+=K)for(let b=0;b<NX-1;b+=K){const h=new Int16Array(vn);let lo=1e9,hi=0;for(let j=0;j<w;j++)for(let i=0;i<w;i++){const y=h[j*w+i]=hgt[(a+j)*NX+b+i];if(y<lo)lo=y;if(y>hi)hi=y}
   side.forEach((f,s)=>{for(let k=0;k<w;k++)h[w*w+s*w+k]=h[f(k)]});
-  const q=new T.BufferGeometry();q.setAttribute('g',ga);q.setAttribute('h',new T.BufferAttribute(h,1));q.setIndex(ia);const cy=(lo+hi)/2,half=K*S/2;q.boundingSphere=new T.Sphere(new T.Vector3(half,cy,half),Math.hypot(half,half,(hi-lo)/2+60));
+  const q=new T.BufferGeometry();q.setAttribute('g',ga);q.setAttribute('h',new T.BufferAttribute(h,1));q.setIndex(ia);lo/=10;hi/=10;const cy=(lo+hi)/2,half=K*S/2;q.boundingSphere=new T.Sphere(new T.Vector3(half,cy,half),Math.hypot(half,half,(hi-lo)/2+60));
   const x=X0+b*S,z=Z0+a*S,m=new T.Mesh(q,tiles[(a/300|0)*((X1-X0)/T3)+(b/300|0)].m);m.position.set(x,0,z);m.updateMatrixWorld();m.matrixAutoUpdate=false;scene.add(m);chunks.push({q,x:x+half,y:cy,z:z+half})}}
 { // socle
   const p=[],e=[];for(let i=0;i<NX;i++)e.push([i,0]);for(let i=0;i<NZ;i++)e.push([NX-1,i]);for(let i=NX-1;i>=0;i--)e.push([i,NZ-1]);for(let i=NZ-1;i>=0;i--)e.push([0,i]);
-  for(let i=0;i<e.length-1;i++){const f=q=>[X0+q[0]*S,hgt[q[1]*NX+q[0]]-1,Z0+q[1]*S],a=f(e[i]),b=f(e[i+1]);p.push(...a,a[0],0,a[2],...b,...b,a[0],0,a[2],b[0],0,b[2])}
+  for(let i=0;i<e.length-1;i++){const f=q=>[X0+q[0]*S,hgt[q[1]*NX+q[0]]/10-1,Z0+q[1]*S],a=f(e[i]),b=f(e[i+1]);p.push(...a,a[0],0,a[2],...b,...b,a[0],0,a[2],b[0],0,b[2])}
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));scene.add(new T.Mesh(g,new T.MeshBasicMaterial({color:0x1d3a52,side:T.DoubleSide})));
 }
 // images fines : seulement autour de l'endroit regardé, une à la fois, pour ménager la mémoire du téléphone
@@ -95,7 +95,7 @@ let busy=false;const freeT=t=>{const o=t.m.uniforms;if(t.on){o.has.value=0;o.det
 const gap=(t,o)=>Math.hypot(Math.max(t.x-o.x,0,o.x-t.x-9000),Math.max(t.z-o.z,0,o.z-t.z-9000));
 function detail(){const k=bg==='hiver'?'h':'e',o=C.target,far=cam.position.distanceTo(o)>26000;for(const t of tiles)if(t.on&&(t.on!==k||gap(t,o)>13000))freeT(t);
   if(busy||far)return;const now=performance.now(),n=tiles.filter(t=>!t.on&&now>t.bad&&gap(t,o)<9000).sort((a,b)=>gap(a,o)-gap(b,o))[0];if(!n)return;busy=true;
-  new T.TextureLoader().loadAsync(`fond1/${k}-${n.c}-${n.r}.jpg`).then(async t=>{await t.image.decode?.().catch(()=>{});if(k!==(bg==='hiver'?'h':'e')){t.dispose();return}t.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy());t.colorSpace=T.NoColorSpace;const u=n.m.uniforms;u.det.value=t;u.has.value=1;n.on=k}).catch(()=>{n.bad=performance.now()+8000;setTimeout(()=>dirty=true,8100)}).finally(()=>{busy=false;dirty=true})}
+  new T.TextureLoader().loadAsync(`fond1/${k}-${n.c-3}-${n.r}.jpg`).then(async t=>{await t.image.decode?.().catch(()=>{});if(k!==(bg==='hiver'?'h':'e')){t.dispose();return}t.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy());t.colorSpace=T.NoColorSpace;const u=n.m.uniforms;u.det.value=t;u.has.value=1;n.on=k}).catch(()=>{n.bad=performance.now()+8000;setTimeout(()=>dirty=true,8100)}).finally(()=>{busy=false;dirty=true})}
 const lod=()=>{const c=cam.position;for(const k of chunks){const d=Math.hypot(k.x-c.x,k.y-c.y,k.z-c.z),l=LV[d<9000?0:d<24000?1:2];k.q.setDrawRange(l[0],l[1])}};
 // Hébergée seule (hors de la page Claude) : GPS, boussole et hors ligne. Les données perso restent alors sur le téléphone.
 const solo=self===top;
