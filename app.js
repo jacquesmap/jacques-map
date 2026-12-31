@@ -112,7 +112,7 @@ function swatch(box,now,pick,list=COL){box.textContent='';for(const[c,n]of list)
 let mine=store.get('jm-pts',[]),db=null,sel=null;
 let gone=store.get('jm-hide',[]);const all=()=>[...base.filter(p=>!gone.includes(p.id)),...mine];
 const pins=new Map();let undo=store.get('jm-undo',[]),fresh=0;
-const lay={cont:1,ski:1,skidoo:1,pts:1,...store.get('jm-lay',{})};
+const lay={cont:1,ski:1,skidoo:1,pts:1,noms:1,...store.get('jm-lay',{})};
 function draw(){
   const ids=new Set(all().map(p=>p.id));if(sel&&!sel.id)ids.add('_');
   for(const [i,e] of pins)if(!ids.has(i)){e.el.remove();pins.delete(i)}
@@ -204,7 +204,7 @@ const run={ski:[],skidoo:[]},lms=[];let mkLine;const lmat={},LC={ski:'#ff2f86',s
     for(const seg of trip?.[k]??[]){const a=[];for(let i=0;i<seg.length;i++){const A=toXZ(...seg[i]),B=i?toXZ(...seg[i-1]):A,n=i?Math.max(1,Math.ceil(Math.hypot(A[0]-B[0],A[1]-B[1])/15)):1;for(let q=1;q<=n;q++){const x=B[0]+(A[0]-B[0])*q/n,z=B[1]+(A[1]-B[1])*q/n;a.push(x,hAt(x,z)+up,z)}}
       const g=new LineGeometry();g.setPositions(a);for(const[m,o]of ms){const l=new Line2(g,m);l.renderOrder=(k==='ski'?3:1)+o;l.frustumCulled=false;scene.add(l);run[k].push(l)}}};mkLine('skidoo');mkLine('ski')}
 const setLay=(k,v)=>{lay[k]=v;$('l'+k).ariaChecked=String(!!v);store.set('jm-lay',lay);U.cont.value=lay.cont;for(const n of['ski','skidoo'])for(const l of run[n])l.visible=!!lay[n];draw()};
-for(const k of['cont','ski','skidoo','pts'])$('l'+k).onclick=()=>setLay(k,lay[k]?0:1);
+for(const k of['cont','ski','skidoo','pts','noms'])$('l'+k).onclick=()=>setLay(k,lay[k]?0:1);
 $('bslope').onclick=()=>setOv(U.ov.value===1?0:1);$('basp').onclick=()=>setOv(U.ov.value===2?0:2);
 
 // ---------- caméra ----------
@@ -434,6 +434,15 @@ if(solo){const o=$('off'),pill=$('offb'),saw=m=>{o.hidden=false;o.textContent=m;
   if('serviceWorker'in navigator&&'caches'in self){const again=()=>keepOff().catch(async()=>{show('Pas encore prête hors ligne. Il faut du réseau : laisse l’app ouverte, je réessaie.');await wait(8000);again()});again()}
   else show('Ici, la carte ne peut pas marcher sans réseau. Ouvre le lien dans Safari, pas dans une autre app ni en navigation privée, puis ajoute-la à l’écran d’accueil.')}
 
+// ---------- noms des montagnes et des villes ---------- (les plus importants d'abord, sans chevauchement)
+let lieux=[];
+fetch('noms.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(L=>{lieux=L.map(([n,la,lo,t,al,p])=>{const[x,z]=toXZ(la,lo),el=document.createElement('div');el.className='nm '+t;el.append(document.createElement('b'));el.firstChild.textContent=n;if(al){const s=document.createElement('small');s.textContent=al.toLocaleString('fr-CA')+' m';el.append(s)}
+  $('noms').append(el);const o={el,p,v:new T.Vector3(x,hAt(x,z)+15,z),on:false,w:0,h:0};return o});document.fonts?.ready.then(()=>{for(const o of lieux)o.w=0;dirty=true});dirty=true}).catch(()=>$('lnoms').hidden=true);
+function drawNoms(){const W=innerWidth,Q=innerHeight,ok=[[0,0,W,66],[W-70,0,W,190]],on=!!lay.noms;$('noms').hidden=!on;if(!on)return;
+  for(const o of lieux){v.copy(o.v).project(cam);const d=cam.position.distanceTo(o.v);o.x=(v.x+1)/2*W;o.y=(1-v.y)/2*Q;o.ok=v.z<1&&o.x>-20&&o.x<W+20&&o.y>20&&o.y<Q-60;if(o.ok){if(!o.w){o.w=o.el.offsetWidth;o.h=o.el.offsetHeight}o.s=o.p-d*(o.p>9e4?0:.09)+(o.on?250:0)}}
+  let n=0;for(const o of lieux.filter(o=>o.ok).sort((a,b)=>b.s-a.s)){const b=[o.x-o.w/2-5,o.y-o.h-3,o.x+o.w/2+5,o.y+3];let k=n<16&&b[0]>0&&b[2]<W&&!ok.some(q=>b[0]<q[2]&&b[2]>q[0]&&b[1]<q[3]&&b[3]>q[1])&&!hidden(o.v);if(k){ok.push(b);n++}o.k=k}
+  for(const o of lieux){const k=o.ok&&o.k;if(k)o.el.style.transform=`translate(${o.x-o.w/2}px,${o.y-o.h}px)`;if(k!==o.on){o.on=k;o.el.style.opacity=k?1:0}}}
+
 const v=new T.Vector3();
 function frame(now){requestAnimationFrame(frame);if(!$('lock').hidden)return;
   if(flyTo){const k=Math.min(1,(now-flyTo.s)/flyTo.d),e=k<0?0:k*k*(3-2*k);cam.position.lerpVectors(flyTo.p0,flyTo.p,e);C.target.lerpVectors(flyTo.t0,flyTo.t,e);if(k===1)flyTo=null;dirty=true}
@@ -445,10 +454,10 @@ function frame(now){requestAnimationFrame(frame);if(!$('lock').hidden)return;
   cam.lookAt(t);cam.updateMatrixWorld();lod();detail();
   R.render(scene,cam);
   for(const e of pins.values()){v.copy(e.v).project(cam);const off=v.z>1||Math.abs(v.x)>1.2||Math.abs(v.y)>1.2;e.el.style.display=off?'none':'';if(!off){e.el.style.transform=`translate(${(v.x+1)/2*innerWidth}px,${(1-v.y)/2*innerHeight}px) translate(-50%,-100%)`;e.el.style.opacity=hidden(e.v)?.35:1}}
-  drawMe();
+  drawNoms();drawMe();
   $('north').firstElementChild.style.transform=`rotate(${C.getAzimuthalAngle()}rad)`;
 }
-setOv(store.get('jm-ov',0));for(const k of['cont','ski','skidoo','pts'])setLay(k,lay[k]);setBg(bg);const g0=store.get('jm-gpx',null);if(g0)track(g0);{const o=store.get('jm-gpx-old',null);if(o&&store.set('jm-undo',[{t:'gpx',o:o.o,g:o.n,n:o.n??'Trace GPX'},...undo])){undo=store.get('jm-undo',[]);store.set('jm-gpx-old',null)}}draw();
+setOv(store.get('jm-ov',0));for(const k of['cont','ski','skidoo','pts','noms'])setLay(k,lay[k]);setBg(bg);const g0=store.get('jm-gpx',null);if(g0)track(g0);{const o=store.get('jm-gpx-old',null);if(o&&store.set('jm-undo',[{t:'gpx',o:o.o,g:o.n,n:o.n??'Trace GPX'},...undo])){undo=store.get('jm-undo',[]);store.set('jm-gpx-old',null)}}draw();
 requestAnimationFrame(frame);bar(100,'C’est parti !');
 self.jm={cam,C,hit,terrain,toXZ,toLL,R,redraw:()=>dirty=true};
 setTimeout(()=>{$('splash').style.opacity=0;setTimeout(()=>$('splash').remove(),500)},400);
