@@ -13,26 +13,24 @@ try{await start()}catch(e){console.error(e);bar(0,'La carte 3D ne s’ouvre pas.
 
 async function start(){
 bar(15);
-const {meta:M,b64}=await import('./terrain.js');
+const need=async f=>{const r=await fetch('fond1/'+f);if(!r.ok)throw Error(f);return r};
+const [M,raw]=await Promise.all([need('relief.json').then(r=>r.json()),need('relief.bin').then(r=>r.arrayBuffer())]);
 bar(45,'On déneige le stationnement…');
-const {n:N,step:S,half:H}=M;
+const {nx:NX,nz:NZ,step:S,x0:X0,z0:Z0}=M,X1=X0+(NX-1)*S,Z1=Z0+(NZ-1)*S;
 
-// ---------- relief ----------
-const by=Uint8Array.from(atob(b64),c=>c.charCodeAt(0)),dv=new DataView(by.buffer),hgt=new Float32Array(N*N);
-for(let i=0,s=0;i<N*N;i++){s+=dv.getInt16(i*2,true);hgt[i]=s/10}
+// ---------- relief ---------- (chaque altitude est prédite par ses voisines, on garde l'écart en décimètres)
+const hgt=new Float32Array(NX*NZ),norm=new Uint8Array(NX*NZ*4);
+{const big=new Int16Array(raw,0,M.esc),sm=new Int8Array(raw,M.esc*2),q=new Int32Array(NX*NZ);let e=0;
+ for(let i=0,r=0;r<NZ;r++)for(let c=0;c<NX;c++,i++){const d=sm[i];q[i]=(d===-128?big[e++]:d)+(r&&c?q[i-1]+q[i-NX]-q[i-NX-1]:c?q[i-1]:r?q[i-NX]:0);hgt[i]=q[i]/10}}
 const cl=(v,a,b)=>v<a?a:v>b?b:v;
-const gE=new Float32Array(N*N),gN=new Float32Array(N*N),norm=new Uint8Array(N*N*4);
-for(let r=0;r<N;r++)for(let c=0;c<N;c++){
-  const i=r*N+c,w=Math.max(c-1,0),e=Math.min(c+1,N-1),n=Math.max(r-1,0),s=Math.min(r+1,N-1);
-  const x=gE[i]=(hgt[r*N+e]-hgt[r*N+w])/((e-w)*S),y=gN[i]=(hgt[n*N+c]-hgt[s*N+c])/((s-n)*S),l=1/Math.hypot(x,y,1);
-  norm[i*4]=(-x*l*.5+.5)*255;norm[i*4+1]=(-y*l*.5+.5)*255;norm[i*4+2]=l*255;norm[i*4+3]=255;
-}
-const bil=(A,x,z)=>{const c=cl((x+H)/S,0,N-1.001),r=cl((z+H)/S,0,N-1.001),i=c|0,j=r|0,u=c-i,v=r-j,k=j*N+i;return(A[k]*(1-u)+A[k+1]*u)*(1-v)+(A[k+N]*(1-u)+A[k+N+1]*u)*v};
-const hAt=(x,z)=>bil(hgt,x,z);
+const gE=(r,c)=>{const w=c?c-1:0,e=c<NX-1?c+1:c;return(hgt[r*NX+e]-hgt[r*NX+w])/((e-w)*S)},gN=(r,c)=>{const n=r?r-1:0,s=r<NZ-1?r+1:r;return(hgt[n*NX+c]-hgt[s*NX+c])/((s-n)*S)};
+for(let i=0,r=0;r<NZ;r++)for(let c=0;c<NX;c++,i+=4){const x=gE(r,c),y=gN(r,c),l=1/Math.sqrt(x*x+y*y+1);norm[i]=(-x*l*.5+.5)*255;norm[i+1]=(-y*l*.5+.5)*255;norm[i+2]=l*255;norm[i+3]=255}
+const bil=(f,x,z)=>{const c=cl((x-X0)/S,0,NX-1.001),r=cl((z-Z0)/S,0,NZ-1.001),i=c|0,j=r|0,u=c-i,v=r-j;return(f(j,i)*(1-u)+f(j,i+1)*u)*(1-v)+(f(j+1,i)*(1-u)+f(j+1,i+1)*u)*v};
+const hN=(r,c)=>hgt[r*NX+c],hAt=(x,z)=>bil(hN,x,z);
 const poly=(c,u,v)=>c[0]*u+c[1]*v+c[2]*u*u+c[3]*u*v+c[4]*v*v+c[5]*u*u*v;
 const toXZ=(lat,lon)=>{const u=lon-M.lon,v=lat-M.lat;return[poly(M.fx,u,v),-poly(M.fy,u,v)]};
-const toLL=(x,z)=>{const u=x/1e4,v=-z/1e4;return[M.lat+poly(M.iy,u,v),M.lon+poly(M.ix,u,v)]};
-const inside=(x,z)=>Math.abs(x)<H&&Math.abs(z)<H;
+const toLL=(x,z)=>{let la=0,lo=0,a=x,b=z;for(let i=0;i<3;i++){const u=a/1e4,v=-b/1e4;la+=poly(M.iy,u,v);lo+=poly(M.ix,u,v);const q=toXZ(M.lat+la,M.lon+lo);a=x-q[0];b=z-q[1]}return[M.lat+la,M.lon+lo]};
+const inside=(x,z)=>x>X0&&x<X1&&z>Z0&&z<Z1;
 const DIR=['N','NE','E','SE','S','SO','O','NO'];
 const terrain=(x,z)=>{const e=bil(gE,x,z),n=bil(gN,x,z),s=Math.atan(Math.hypot(e,n))*180/Math.PI,a=(Math.atan2(-e,-n)*180/Math.PI+360)%360;return{alt:hAt(x,z),slope:s,dir:s<3?'plat':DIR[Math.round(a/45)%8]}};
 
@@ -40,22 +38,23 @@ const terrain=(x,z)=>{const e=bil(gE,x,z),n=bil(gN,x,z),s=Math.atan(Math.hypot(e
 T.ColorManagement.enabled=false;
 const cv=$('c'),R=new T.WebGLRenderer({canvas:cv,antialias:true,powerPreference:'high-performance'});
 R.setPixelRatio(Math.min(devicePixelRatio,2));R.outputColorSpace=T.LinearSRGBColorSpace;R.setClearColor(0xa9d8ef);
-const scene=new T.Scene(),cam=new T.PerspectiveCamera(45,1,15,60000);
-const nt=new T.DataTexture(norm,N,N,T.RGBAFormat);nt.minFilter=nt.magFilter=T.LinearFilter;nt.needsUpdate=true;
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(45,1,15,130000);
+const nt=new T.DataTexture(norm,NX,NZ,T.RGBAFormat);nt.minFilter=nt.magFilter=T.LinearFilter;nt.needsUpdate=true;
 bar(60,'On cire les skis…');
-const tex={},load=n=>tex[n]??=new T.TextureLoader().loadAsync(n+'.jpg').then(t=>{t.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy());t.colorSpace=T.NoColorSpace;return t}).catch(e=>{delete tex[n];throw e});
+const tex={},load=n=>tex[n]??=new T.TextureLoader().loadAsync('fond1/'+n+'.jpg').then(async t=>{await t.image.decode?.().catch(()=>{});t.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy());t.colorSpace=T.NoColorSpace;return t}).catch(e=>{delete tex[n];throw e});
 const BG=['hiver','ete','topo'];let bg=BG.includes(store.get('jm-bg'))?store.get('jm-bg'):'hiver';
 const sat=await load(bg==='hiver'?'hiver':'ete');
 bar(85,'On cire les skis…');
-const U={sat:{value:sat},nt:{value:nt},H:{value:H},N:{value:N},mode:{value:0},cont:{value:1},ov:{value:0}};
-const mat=new T.ShaderMaterial({uniforms:U,side:T.DoubleSide,vertexShader:`varying vec3 p;varying float d;void main(){p=position;vec4 m=modelViewMatrix*vec4(position,1.);d=-m.z;gl_Position=projectionMatrix*m;}`,
-fragmentShader:`uniform sampler2D sat,nt;uniform float H,N,mode,cont,ov;varying vec3 p;varying float d;
+const U={sat:{value:sat},nt:{value:nt},G:{value:new T.Vector4(X0,Z0,NX,NZ)},mode:{value:0},cont:{value:1},ov:{value:0}};
+const blank=new T.DataTexture(new Uint8Array([0,0,0,255]),1,1);blank.needsUpdate=true;
+const mkMat=(x,z)=>new T.ShaderMaterial({uniforms:{...U,det:{value:blank},has:{value:0},D:{value:new T.Vector2(x,z)}},side:T.DoubleSide,vertexShader:`attribute vec3 g;attribute float h;varying vec3 p;varying float d;void main(){p=vec3(modelMatrix[3].x+g.x,h,modelMatrix[3].z+g.y);vec4 m=viewMatrix*vec4(p.x,h-g.z,p.z,1.);d=-m.z;gl_Position=projectionMatrix*m;}`,
+fragmentShader:`uniform sampler2D sat,nt,det;uniform vec4 G;uniform vec2 D;uniform float has,mode,cont,ov;varying vec3 p;varying float d;
 float ln(float st,float w){float q=p.y/st;float g=max(fwidth(q),1e-5);return (1.-smoothstep(w-.5,w+.5,abs(fract(q-.5)-.5)/g))*(1.-smoothstep(.12,.3,g));}
 vec3 hue(float h){return clamp(abs(mod(h*6.+vec3(0.,4.,2.),6.)-3.)-1.,0.,1.);}
 void main(){
- vec2 uv=vec2(p.x+H,H-p.z)/(2.*H);vec2 t=(vec2(uv.x,1.-uv.y)*(N-1.)+.5)/N;
+ vec2 g=(p.xz-G.xy)/30.;vec2 uv=g/(G.zw-1.);uv.y=1.-uv.y;vec2 t=(g+.5)/G.zw;vec2 w=(p.xz-D)/9000.;
  vec3 q=texture2D(nt,t).xyz;vec3 n=normalize(vec3(q.x*2.-1.,q.y*2.-1.,q.z));
- vec3 s=texture2D(sat,uv).rgb;
+ vec3 s=mix(texture2D(sat,uv).rgb,texture2D(det,vec2(w.x,1.-w.y)).rgb,has);
  float sun=dot(n,normalize(vec3(-.55,.6,.62)));
  vec3 c=s*(.80+.32*sun);
  if(mode<.5)c=s*(.86+.24*sun);
@@ -72,21 +71,32 @@ void main(){
  float kc=mode>1.5?1.5:cont;
  c=mix(c,lc,ln(20.,.6)*.24*kc);c=mix(c,lc,ln(100.,1.)*.5*kc);
  if(p.y<300.)c=vec3(.07,.15,.23);
- c=mix(c,vec3(.663,.847,.937),smoothstep(12000.,34000.,d)*.75);
+ c=mix(c,vec3(.663,.847,.937),smoothstep(40000.,150000.,d)*.75);
  gl_FragColor=vec4(c,1.);}`});
-const K=100;
-for(let a=0;a<N-1;a+=K)for(let b=0;b<N-1;b+=K){
-  const w=K+1,p=new Float32Array(w*w*3),ix=new Uint16Array(K*K*6);let o=0,k=0;
-  for(let j=0;j<w;j++)for(let i=0;i<w;i++){const x=(b+i)*S-H,z=(a+j)*S-H;p[o++]=x;p[o++]=hgt[(a+j)*N+b+i];p[o++]=z}
-  for(let j=0;j<K;j++)for(let i=0;i<K;i++){const q=j*w+i;ix[k++]=q;ix[k++]=q+w;ix[k++]=q+1;ix[k++]=q+1;ix[k++]=q+w;ix[k++]=q+w+1}
-  const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(p,3));g.setIndex(new T.BufferAttribute(ix,1));g.computeBoundingSphere();scene.add(new T.Mesh(g,mat));
-}
+// Morceaux de 3 km : la même grille sert à tous, plus grossière au loin. Une jupe cache les joints entre deux finesses.
+const K=100,LV=[],chunks=[],tiles=[];
+{const w=K+1,g=[],ix=[];for(let j=0;j<w;j++)for(let i=0;i<w;i++)g.push(i*S,j*S,0);
+ const side=[k=>k,k=>k*w+K,k=>K*w+K-k,k=>(K-k)*w];for(const f of side)for(let k=0;k<w;k++){const q=f(k)*3;g.push(g[q],g[q+1],60)}
+ for(const st of[1,2,4]){const a=ix.length;for(let j=0;j<K;j+=st)for(let i=0;i<K;i+=st){const q=j*w+i,r=q+st*w;ix.push(q,r,q+st,q+st,r,r+st)}
+  side.forEach((f,s)=>{for(let k=0;k<K;k+=st){const q=f(k),r=f(k+st),o=w*w+s*w+k;ix.push(q,r,o,o,r,o+st)}});LV.push([a,ix.length-a])}
+ const ga=new T.BufferAttribute(new Float32Array(g),3),ia=new T.BufferAttribute(new Uint16Array(ix),1),vn=w*w+4*w,T3=9000;
+ for(let r=0;r<(Z1-Z0)/T3;r++)for(let c=0;c<(X1-X0)/T3;c++)tiles.push({c,r,x:X0+c*T3,z:Z0+r*T3,m:mkMat(X0+c*T3,Z0+r*T3),on:'',bad:0});
+ for(let a=0;a<NZ-1;a+=K)for(let b=0;b<NX-1;b+=K){const h=new Float32Array(vn);let lo=1e9,hi=0;for(let j=0;j<w;j++)for(let i=0;i<w;i++){const y=h[j*w+i]=hgt[(a+j)*NX+b+i];if(y<lo)lo=y;if(y>hi)hi=y}
+  side.forEach((f,s)=>{for(let k=0;k<w;k++)h[w*w+s*w+k]=h[f(k)]});
+  const q=new T.BufferGeometry();q.setAttribute('g',ga);q.setAttribute('h',new T.BufferAttribute(h,1));q.setIndex(ia);const cy=(lo+hi)/2,half=K*S/2;q.boundingSphere=new T.Sphere(new T.Vector3(half,cy,half),Math.hypot(half,half,(hi-lo)/2+60));
+  const x=X0+b*S,z=Z0+a*S,m=new T.Mesh(q,tiles[(a/300|0)*((X1-X0)/T3)+(b/300|0)].m);m.position.set(x,0,z);m.updateMatrixWorld();m.matrixAutoUpdate=false;scene.add(m);chunks.push({q,x:x+half,y:cy,z:z+half})}}
 { // socle
-  const p=[],e=[];for(let i=0;i<N;i++)e.push([i,0]);for(let i=0;i<N;i++)e.push([N-1,i]);for(let i=N-1;i>=0;i--)e.push([i,N-1]);for(let i=N-1;i>=0;i--)e.push([0,i]);
-  for(let i=0;i<e.length-1;i++){const A=e[i],B=e[i+1],f=q=>[q[0]*S-H,hgt[q[1]*N+q[0]],q[1]*S-H],a=f(A),b=f(B);p.push(...a,a[0],0,a[2],...b,...b,a[0],0,a[2],b[0],0,b[2])}
+  const p=[],e=[];for(let i=0;i<NX;i++)e.push([i,0]);for(let i=0;i<NZ;i++)e.push([NX-1,i]);for(let i=NX-1;i>=0;i--)e.push([i,NZ-1]);for(let i=NZ-1;i>=0;i--)e.push([0,i]);
+  for(let i=0;i<e.length-1;i++){const f=q=>[X0+q[0]*S,hgt[q[1]*NX+q[0]]-1,Z0+q[1]*S],a=f(e[i]),b=f(e[i+1]);p.push(...a,a[0],0,a[2],...b,...b,a[0],0,a[2],b[0],0,b[2])}
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));scene.add(new T.Mesh(g,new T.MeshBasicMaterial({color:0x1d3a52,side:T.DoubleSide})));
 }
-
+// images fines : seulement autour de l'endroit regardé, une à la fois, pour ménager la mémoire du téléphone
+let busy=false;const freeT=t=>{const o=t.m.uniforms;if(t.on){o.has.value=0;o.det.value.dispose();o.det.value=blank;t.on=''}};
+const gap=(t,o)=>Math.hypot(Math.max(t.x-o.x,0,o.x-t.x-9000),Math.max(t.z-o.z,0,o.z-t.z-9000));
+function detail(){const k=bg==='hiver'?'h':'e',o=C.target,far=cam.position.distanceTo(o)>26000;for(const t of tiles)if(t.on&&(t.on!==k||gap(t,o)>13000))freeT(t);
+  if(busy||far)return;const now=performance.now(),n=tiles.filter(t=>!t.on&&now>t.bad&&gap(t,o)<9000).sort((a,b)=>gap(a,o)-gap(b,o))[0];if(!n)return;busy=true;
+  new T.TextureLoader().loadAsync(`fond1/${k}-${n.c}-${n.r}.jpg`).then(async t=>{await t.image.decode?.().catch(()=>{});if(k!==(bg==='hiver'?'h':'e')){t.dispose();return}t.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy());t.colorSpace=T.NoColorSpace;const u=n.m.uniforms;u.det.value=t;u.has.value=1;n.on=k}).catch(()=>{n.bad=performance.now()+8000;setTimeout(()=>dirty=true,8100)}).finally(()=>{busy=false;dirty=true})}
+const lod=()=>{const c=cam.position;for(const k of chunks){const d=Math.hypot(k.x-c.x,k.y-c.y,k.z-c.z),l=LV[d<9000?0:d<24000?1:2];k.q.setDrawRange(l[0],l[1])}};
 // Hébergée seule (hors de la page Claude) : GPS, boussole et hors ligne. Les données perso restent alors sur le téléphone.
 const solo=self===top;
 const trip=solo?store.get('jm-trip',null):(await import('./sortie.js')).default;
@@ -176,7 +186,7 @@ $('gpx').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)re
   const x=new DOMParser().parseFromString(await f.text(),'text/xml'),raw=[...x.querySelectorAll('trkpt,rtept')].map(p=>[+p.getAttribute('lat'),+p.getAttribute('lon')]).filter(p=>isFinite(p[0])&&isFinite(p[1]));
   if(raw.length<2){$('gmsg').textContent='Je ne trouve pas de trace dans ce fichier.';return}
   const o=[raw[0]];let km=0;for(let i=1;i<raw.length;i++){km+=dist(raw[i-1],raw[i]);if(dist(o.at(-1),raw[i])>8)o.push(raw[i])}
-  const was=oldGpx();if(track(o)){if(was)trash(was);rename('l:gpx');const ok=store.set('jm-gpx',o);$('gmsg').textContent='Trace affichée : '+(km/1000).toFixed(1).replace('.',',')+' km.'+(ok?'':' Trop grosse pour être gardée après fermeture.')}else{track(was?.o);$('gmsg').textContent='Cette trace est hors du secteur Boulder.'}};
+  const was=oldGpx();if(track(o)){if(was)trash(was);rename('l:gpx');const ok=store.set('jm-gpx',o);$('gmsg').textContent='Trace affichée : '+(km/1000).toFixed(1).replace('.',',')+' km.'+(ok?'':' Trop grosse pour être gardée après fermeture.')}else{track(was?.o);$('gmsg').textContent='Cette trace est hors de la carte.'}};
 document.querySelector('label.f').onkeydown=e=>{if(e.key==='Enter'||e.key===' ')$('gpx').click()};
 const oldGpx=()=>{const o=store.get('jm-gpx',null);return o&&{t:'gpx',o,g:names['l:gpx'],n:names['l:gpx']??'Trace GPX'}};
 $('nogpx').onclick=()=>{const e=oldGpx();store.set('jm-gpx',null);if(e)trash(e);rename('l:gpx');track(null);$('gmsg').textContent=''};
@@ -186,7 +196,7 @@ back.gpx=e=>{const cur=oldGpx();if(!track(e.o))return false;if(!store.set('jm-gp
 const LEG={1:['Pente',[['0-10','#2f8fee'],['10-25','#35b562'],['25-30','#fddb29'],['30-35','#f78014'],['35-40','#de2121','#fff'],['40-45','#7a2ba6','#fff'],['45+','#291a4d','#fff']],'En degrés, moyenne sur environ 60 m. Les petites falaises ne paraissent pas. Bleu et vert : la pente est douce ici, mais une avalanche peut venir d’en haut.'],
  2:['Orientation',[['N','#2659d9','#fff'],['NE','#26add9'],['E','#33b359'],['SE','#b3cc33'],['S','#facc26'],['SO','#f5801f'],['O','#db3333','#fff'],['NO','#8c40bf','#fff']],'Le côté vers lequel la pente fait face.']};
 const setOv=v=>{U.ov.value=v;$('bslope').ariaPressed=String(v===1);$('basp').ariaPressed=String(v===2);$('leg').hidden=!v;if(v){const d=$('leg').firstElementChild;d.textContent='';for(const[t,b,c]of LEG[v][1]){const s=document.createElement('span');s.textContent=t;s.style.background=b;if(c)s.style.color=c;d.append(s)}$('leg').lastElementChild.textContent=LEG[v][2]}store.set('jm-ov',v);dirty=true};
-const setBg=async v=>{try{const t=await load(v==='hiver'?'hiver':'ete');bg=v;U.sat.value=t;U.mode.value=BG.indexOf(v);store.set('jm-bg',v);for(const b of $('bgs').children)b.ariaPressed=String(b.dataset.b===v);dirty=true}catch{$('lmsg').textContent='Ce fond ne s’est pas chargé. Réessaie avec du réseau.'}};
+const setBg=async v=>{try{const n=v==='hiver'?'hiver':'ete',t=await load(n);bg=v;U.sat.value=t;for(const k in tex)if(k!==n){tex[k].then(o=>o.dispose());delete tex[k]}U.mode.value=BG.indexOf(v);store.set('jm-bg',v);for(const b of $('bgs').children)b.ariaPressed=String(b.dataset.b===v);dirty=true}catch{$('lmsg').textContent='Ce fond ne s’est pas chargé. Réessaie avec du réseau.'}};
 for(const b of $('bgs').children)b.onclick=()=>{$('lmsg').textContent='';setBg(b.dataset.b)};
 const run={ski:[],skidoo:[]},lms=[];let mkLine;const lmat={},LC={ski:'#ff2f86',skidoo:'#1668e3'},lineCol=(k,c=cols['l:'+k]??LC[k])=>{lmat[k]?.color.set(c);dirty=true};{
   const mk=(c,w,o)=>{const m=new LineMaterial({color:c,linewidth:w,depthWrite:false});lms.push(m);return m};
@@ -199,7 +209,7 @@ $('bslope').onclick=()=>setOv(U.ov.value===1?0:1);$('basp').onclick=()=>setOv(U.
 
 // ---------- caméra ----------
 let dirty=true,flyTo=null;
-const C=new MapControls(cam,cv);C.enableDamping=true;C.dampingFactor=.12;C.minDistance=250;C.maxDistance=24000;C.maxPolarAngle=1.5;C.zoomToCursor=false;
+const C=new MapControls(cam,cv);C.enableDamping=true;C.dampingFactor=.12;C.minDistance=250;C.maxDistance=60000;C.maxPolarAngle=1.5;C.zoomToCursor=false;
 C.addEventListener('change',()=>dirty=true);C.addEventListener('start',()=>flyTo=null);
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const look=(p,t)=>{flyTo={p0:cam.position.clone(),t0:C.target.clone(),p,t,s:performance.now(),d:calm?1:900}};
@@ -212,7 +222,7 @@ addEventListener('resize',size);size();
 // toucher le terrain
 const ray=new T.Raycaster();
 function hit(px,py){ray.setFromCamera(new T.Vector2(px/innerWidth*2-1,1-py/innerHeight*2),cam);const o=ray.ray.origin,d=ray.ray.direction;let t=0,last=0;
-  for(let i=0;i<4000&&t<60000;i++){const x=o.x+d.x*t,z=o.z+d.z*t,y=o.y+d.y*t,g=inside(x,z)?y-hAt(x,z):y;if(g<0){let a=last,b=t;for(let k=0;k<24;k++){const m=(a+b)/2;o.y+d.y*m-hAt(o.x+d.x*m,o.z+d.z*m)<0?b=m:a=m}const X=o.x+d.x*b,Z=o.z+d.z*b;return inside(X,Z)?[X,Z]:null}last=t;t+=Math.max(12,g*.35)}return null}
+  for(let i=0;i<4000&&t<150000;i++){const x=o.x+d.x*t,z=o.z+d.z*t,y=o.y+d.y*t,g=inside(x,z)?y-hAt(x,z):y;if(g<0){let a=last,b=t;for(let k=0;k<24;k++){const m=(a+b)/2;o.y+d.y*m-hAt(o.x+d.x*m,o.z+d.z*m)<0?b=m:a=m}const X=o.x+d.x*b,Z=o.z+d.z*b;return inside(X,Z)?[X,Z]:null}last=t;t+=Math.max(12,g*.35)}return null}
 const hidden=v=>{const o=cam.position,L=o.distanceTo(v),n=60;for(let i=1;i<n;i++){const k=i/n*(1-Math.min(.05,60/L)),x=o.x+(v.x-o.x)*k,z=o.z+(v.z-o.z)*k;if(inside(x,z)&&o.y+(v.y+15-o.y)*k<hAt(x,z)-8)return true}return false};
 const HOLD=2500;let dn=null,hold=0;const fingers=new Set(),ring=$('ring');
 const stop=()=>{clearTimeout(hold);hold=0;ring.className=''};
@@ -239,7 +249,7 @@ let me=null,head=null,watch=null,follow=false,said=0;const mk=$('me'),ghost=new 
 const say=(m,k=0)=>{$('mmsg').textContent=m;$('mebox').hidden=!m;clearTimeout(said);if(m&&k)said=setTimeout(()=>$('mebox').hidden=true,k)};
 const goMe=()=>{if(me)fly(me.x,me.z)};
 function onPos(p){recPos(p);const{latitude:la,longitude:lo,accuracy:ac}=p.coords,[x,z]=toXZ(la,lo),first=!me;
-  if(!inside(x,z)){me=null;mk.hidden=true;say('Tu es à l’extérieur du secteur Boulder. Ta flèche apparaîtra en arrivant.',7000);dirty=true;return}
+  if(!inside(x,z)){me=null;mk.hidden=true;say('Tu es à l’extérieur de la carte. Ta flèche apparaîtra en arrivant.',7000);dirty=true;return}
   me={x,z,la,lo,ac,v:new T.Vector3(x,hAt(x,z)+3,z)};mk.hidden=false;const t=terrain(x,z);
   if(first||follow){goMe();follow=false}say(`Altitude ${Math.round(t.alt).toLocaleString('fr-CA')} m, position à ${Math.round(ac)} m près`);dirty=true}
 const onErr=e=>{say(e.code===1?'La position est refusée. Active-la dans Réglages, Confidentialité, Service de localisation, Safari.':'Je cherche encore le GPS. Mets-toi à ciel ouvert.',9000);if(e.code===1){navigator.geolocation.clearWatch(watch);watch=null;$('bme').ariaPressed='false'}};
@@ -329,7 +339,7 @@ async function edSave(){if(!ed)return;const n=$('en').value.trim(),no=()=>$('ems
 async function importRun(f){try{const d=new DOMParser().parseFromString(await f.text(),'text/xml'),segs=[];for(const t of d.getElementsByTagNameNS('*','trkseg')){let g=[];for(const e of t.getElementsByTagNameNS('*','trkpt')){const v=n=>e.getElementsByTagNameNS('*',n)[0]?.textContent,la=+e.getAttribute('lat'),lo=+e.getAttribute('lon'),el=v('ele'),ti=Date.parse(v('time')??'')/1000;if(!isFinite(la)||!isFinite(lo)||!la)continue;
       const q=[+la.toFixed(6),+lo.toFixed(6),el!=null&&isFinite(+el)?Math.round(+el):null,Math.round(ti)||0],l=g.at(-1);if(l&&q[3]-l[3]>60&&dist(l,q)>60){segs.push(g);g=[]}g.push(q)}if(g.length)segs.push(g)}
     if(segs.flat().length<2)throw 1;const nm=[...d.getElementsByTagNameNS('*','trk')][0]?.getElementsByTagNameNS('*','name')[0]?.textContent?.trim(),at=segs[0][0][3]*1000||Date.now();
-    const r={id:'r'+Date.now().toString(36),name:(nm||'Run importée').slice(0,40),at,color:PAL[runs.length%PAL.length],segs};if(!await saveRun(r))return;runs.push(r);runs.sort((x,y)=>y.at-x.at);drawRun(r);list();$('rmsg').textContent=segs.flat().some(v=>inside(...toXZ(v[0],v[1])))?'Ajouté : '+r.name+'. Tu peux le cacher, le modifier ou le supprimer ici.':'Ajouté : '+r.name+'. Il est hors du secteur Boulder, donc il ne paraît pas sur la carte.'}
+    const r={id:'r'+Date.now().toString(36),name:(nm||'Run importée').slice(0,40),at,color:PAL[runs.length%PAL.length],segs};if(!await saveRun(r))return;runs.push(r);runs.sort((x,y)=>y.at-x.at);drawRun(r);list();$('rmsg').textContent=segs.flat().some(v=>inside(...toXZ(v[0],v[1])))?'Ajouté : '+r.name+'. Tu peux le cacher, le modifier ou le supprimer ici.':'Ajouté : '+r.name+'. Il est hors de la carte, donc il ne paraît pas sur la carte.'}
   catch{$('rmsg').textContent='Je ne peux pas lire ce fichier. Il me faut un fichier .gpx avec une trace.'}}
 const rerr=m=>$('rmsg').textContent=m,lineRun=(id,name,color,segs)=>({id:'s-'+id.replace(':','-'),name,at:0,color:parseInt(color.slice(1),16),segs:segs.map(g=>g.map(q=>[q[0],q[1],null,0]))});
 sharer($('rall'),'Partager toutes mes runs',()=>{const L=[...runs,...['ski','skidoo'].filter(k=>trip?.[k]?.length).map(k=>lineRun('l:'+k,names['l:'+k]??LN[k],cols['l:'+k]??LC[k],trip[k]))];if(!L.length){rerr('Tu n’as pas encore de run à partager.');return}return[[],'Jacques-Map',L,'Runs-']},rerr);
@@ -337,7 +347,7 @@ const LN={ski:'Descente en ski',skidoo:'Trajets en skidoo'};
 function list(){const u=$('ritems');u.textContent='';for(const r of runs){const s=stats(r),li=document.createElement('li'),b=document.createElement('b'),i=document.createElement('small'),w=document.createElement('div'),B=(t,f)=>{const k=document.createElement('button');k.textContent=t;k.onclick=f;w.append(k);return k};
     b.textContent=r.name;b.style.borderColor=hex(r.color);
     i.textContent=`${n1(s.km)} km, ${Math.round(s.down)} m descendus, ${Math.round(s.up)} m montés`+(s.sec?', '+clock(s.sec):'')+(s.gap>60?`. Trou de ${clock(s.gap)} dans la trace`:'');w.className='rb';
-    B('Voir',()=>{const q=r.segs[0]?.[0];if(r.hide){r.hide=0;saveRun(r);drawRun(r);list()}if(q){const[x,z]=toXZ(q[0],q[1]);if(inside(x,z)){panel('runs');fly(x,z)}else $('rmsg').textContent='Cette run est hors du secteur Boulder. Tu peux quand même l’exporter.'}});
+    B('Voir',()=>{const q=r.segs[0]?.[0];if(r.hide){r.hide=0;saveRun(r);drawRun(r);list()}if(q){const[x,z]=toXZ(q[0],q[1]);if(inside(x,z)){panel('runs');fly(x,z)}else $('rmsg').textContent='Cette run est hors de la carte. Tu peux quand même l’exporter.'}});
     B(r.hide?'Afficher':'Cacher',()=>{r.hide=r.hide?0:1;saveRun(r);drawRun(r);list()});B('Modifier',()=>edit(r));sharer(B(''),'Partager',()=>[[],r.name,[r],'Run-'],rerr);B('Fichier GPX',()=>gpxFile(r).catch(()=>rerr('Le fichier n’a pas pu sortir. Essaie « Partager ».')));
     arm(B(''),()=>r.id,r.name,async id=>{try{r.del=1;await tx('readwrite',o=>o.put(r));undraw(id);runs=runs.filter(k=>k.id!==id);trash({t:'run',id,n:r.name});list()}catch{$('rmsg').textContent='La suppression n’a pas marché. Réessaie.';delete r.del}});li.append(b,i,w);u.append(li)}
   // les lignes d'avant : celles collées avec les points, et la trace GPX rose
@@ -366,7 +376,7 @@ back.line=e=>{if(!trip)return false;const had=trip[e.k];undo=undo.filter(q=>q!==
 back.run=async e=>{const r=await tx('readonly',o=>o.get(e.id));if(!r)return false;delete r.del;if(!await saveRun(r))return false;runs=[...runs.filter(k=>k.id!==r.id),r].sort((x,y)=>y.at-x.at);drawRun(r)};
 
 // espace pris sur le téléphone : l'iPhone ne le montre pas pour un raccourci
-async function space(){try{let map=0,ph=0,rest=0;for(const n of await caches.keys())if(n.startsWith('jm-')){const c=await caches.open(n);for(const q of await c.keys())map+=(await(await c.match(q,{ignoreVary:true})).blob()).size}
+async function space(){try{let map=0,ph=0,rest=0;for(const n of await caches.keys())if(/^(jm|fond)-/.test(n)){const c=await caches.open(n);for(const q of await c.keys())map+=(await(await c.match(q,{ignoreVary:true})).blob()).size}
     for(const f of await px('readonly',o=>o.getAll()))ph+=f.data.byteLength;rest+=JSON.stringify(await tx('readonly',o=>o.getAll())).length;for(const k of Object.keys(localStorage))if(k.startsWith('jm-'))rest+=2*localStorage[k].length;
     const mo=v=>v<1e5?'moins de 0,1 Mo':v<1e9?n1(v/1e6)+' Mo':n1(v/1e9)+' Go';$('lsize').textContent=`Espace utilisé : ${mo(map+ph+rest)}. Carte ${mo(map)}, photos ${ph?mo(ph):'aucune'}, points et runs ${mo(rest)}.`;$('lsize').hidden=false}catch{$('lsize').hidden=true}}
 
@@ -411,16 +421,16 @@ if(solo){const o=$('off'),pill=$('offb'),saw=m=>{o.hidden=false;o.textContent=m;
   const show=(m,k=0)=>{clearTimeout(hush);saw(m);$('offt').textContent=m;if(k)hush=setTimeout(()=>pill.hidden=true,k)};$('offx').onclick=()=>pill.hidden=true;
   const home=matchMedia('(display-mode:standalone)').matches||navigator.standalone===true,wait=t=>new Promise(r=>setTimeout(r,t)),opt={ignoreSearch:true,ignoreVary:true};
   // on compte les fichiers vraiment gardés, au lieu de se fier au navigateur, et on va chercher ceux qui manquent
-  const left=async()=>{const L=await(await fetch('fichiers.json')).json(),c=await caches.open(L.v),m=[];for(const f of L.f)if(!await c.match(f,opt))m.push(f);return{L,c,m}};
+  const left=async()=>{const L=await(await fetch('fichiers.json')).json(),c=await caches.open(L.v),b=await caches.open(L.b),at=f=>f.startsWith('fond1/')?b:c,m=[];for(const f of L.f)if(!await at(f).match(f,opt))m.push(f);return{L,at,m}};
   let told=0;const watchSw=()=>{let asked=0;navigator.serviceWorker.addEventListener('controllerchange',()=>asked&&location.reload())
     // une mise à jour attend que l'app soit bien ouverte et que rien ne soit en cours ; sinon elle s'installe à la prochaine ouverture
     ;return r=>{const go=w=>{if(w&&navigator.serviceWorker.controller&&!sel&&!rec&&$('runs').hidden&&$('list').hidden&&$('av').hidden&&performance.now()<25000){asked=1;w.postMessage('go')}};go(r.waiting);const f=()=>{const w=r.installing;w?.addEventListener('statechange',()=>w.state==='installed'&&go(w))};f();r.addEventListener('updatefound',f)}},swap=watchSw();
   const keepOff=async()=>{const reg=()=>navigator.serviceWorker.register('sw.js').catch(()=>navigator.serviceWorker.getRegistration());let r=await reg();
-    for(let n=0,bad=0;n<400;n++){const{L,c,m}=await left();
+    for(let n=0,bad=0;n<400;n++){const{L,at,m}=await left();
       if(!m.length&&r?.active){const k=await navigator.storage?.persist?.().catch(()=>false);const T='Prête hors ligne : la carte est sur ce téléphone.';if(home||k)show(T,told?8000:1);else show(T+' Ajoute-la à l’écran d’accueil, puis ouvre-la une fois de là avec du réseau.',15000);if(!told)pill.hidden=home;swap(r);return}
       told=1;show(`Je garde la carte pour le hors ligne : ${L.f.length-m.length} sur ${L.f.length}. Laisse l’app ouverte.`);
       if(!r?.active&&(r?.installing||r?.waiting)){await wait(500);continue}
-      if(m.length){try{const f=m[0],a=await fetch(new Request(f,{cache:'reload'}));if(!a.ok)throw 0;await c.put(f,a);bad=0}catch{if(++bad>5)throw 0;await wait(1500*bad)}}else{r=await reg();await wait(500)}}throw 0};
+      if(m.length){try{const f=m[0],a=await fetch(new Request(f,{cache:'reload'}));if(!a.ok)throw 0;await at(f).put(f,a);bad=0}catch{if(++bad>5)throw 0;await wait(1500*bad)}}else{r=await reg();await wait(500)}}throw 0};
   if('serviceWorker'in navigator&&'caches'in self){const again=()=>keepOff().catch(async()=>{show('Pas encore prête hors ligne. Il faut du réseau : laisse l’app ouverte, je réessaie.');await wait(8000);again()});again()}
   else show('Ici, la carte ne peut pas marcher sans réseau. Ouvre le lien dans Safari, pas dans une autre app ni en navigation privée, puis ajoute-la à l’écran d’accueil.')}
 
@@ -428,10 +438,11 @@ const v=new T.Vector3();
 function frame(now){requestAnimationFrame(frame);if(!$('lock').hidden)return;
   if(flyTo){const k=Math.min(1,(now-flyTo.s)/flyTo.d),e=k<0?0:k*k*(3-2*k);cam.position.lerpVectors(flyTo.p0,flyTo.p,e);C.target.lerpVectors(flyTo.t0,flyTo.t,e);if(k===1)flyTo=null;dirty=true}
   C.update();if(!dirty)return;dirty=false;
-  const t=C.target,x=cl(t.x,-H,H),z=cl(t.z,-H,H);cam.position.x+=x-t.x;cam.position.z+=z-t.z;t.x=x;t.z=z;
+  const t=C.target,x=cl(t.x,X0,X1),z=cl(t.z,Z0,Z1);cam.position.x+=x-t.x;cam.position.z+=z-t.z;t.x=x;t.z=z;
   if(!flyTo){const dy=(hAt(t.x,t.z)-t.y)*.2;if(Math.abs(dy)>.2){t.y+=dy;cam.position.y+=dy;dirty=true}}
   if(inside(cam.position.x,cam.position.z)){const m=hAt(cam.position.x,cam.position.z)+40;if(cam.position.y<m)cam.position.y=m}
-  cam.lookAt(t);cam.updateMatrixWorld();
+  {const c=cam.position,n=cl((c.y-hAt(c.x,c.z))*.15,15,200);if(Math.abs(n-cam.near)>cam.near*.1){cam.near=n;cam.updateProjectionMatrix()}}
+  cam.lookAt(t);cam.updateMatrixWorld();lod();detail();
   R.render(scene,cam);
   for(const e of pins.values()){v.copy(e.v).project(cam);const off=v.z>1||Math.abs(v.x)>1.2||Math.abs(v.y)>1.2;e.el.style.display=off?'none':'';if(!off){e.el.style.transform=`translate(${(v.x+1)/2*innerWidth}px,${(1-v.y)/2*innerHeight}px) translate(-50%,-100%)`;e.el.style.opacity=hidden(e.v)?.35:1}}
   drawMe();
