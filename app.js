@@ -157,12 +157,12 @@ function remove(id){const it=all().find(p=>p.id===id);if(!it)return;trash(it.k?{
 function open(p){sel=p;const[x,z]=toXZ(p.lat,p.lon),t=terrain(x,z);
   $('iname').textContent=p.name||'Cet endroit';$('icoord').textContent=p.lat.toFixed(5)+', '+p.lon.toFixed(5);
   $('ialt').textContent=Math.round(t.alt).toLocaleString('fr-CA')+' m';$('isl').textContent=Math.round(t.slope)+'°';$('ias').textContent=t.dir;
-  $('save').hidden=!p.id;$('hint').hidden=!!p.id;$('delrow').hidden=!p.id;calmShare();calmDel();$('pmsg').textContent='';$('pshots').textContent='';$('pshots').hidden=true;gallery();$('pcol').hidden=!p.id;if(p.id)swatch($('pcol'),cols[p.id]??(p.k?'#e2362b':'#ffffff'),c=>{if(!recol(p.id,c)){$('iname').textContent='Le téléphone refuse d’enregistrer';return false}draw()});$('pname').value=p.name||'';$('info').hidden=false;$('list').hidden=$('lays').hidden=$('runs').hidden=true;$('bpts').ariaPressed=$('blay').ariaPressed=$('brec').ariaPressed='false';undoUi();draw()}
+  $('save').hidden=!p.id;$('hint').hidden=!!p.id;$('delrow').hidden=!p.id;calmShare();calmDel();$('pmsg').textContent='';$('pshots').textContent='';$('pshots').hidden=true;gallery();$('pcol').hidden=!p.id;if(p.id)swatch($('pcol'),cols[p.id]??(p.k?'#e2362b':'#ffffff'),c=>{if(!recol(p.id,c)){$('iname').textContent='Le téléphone refuse d’enregistrer';return false}draw()});$('pname').value=p.name||'';$('info').hidden=false;$('list').hidden=$('lays').hidden=$('runs').hidden=$('av').hidden=true;$('bav').ariaPressed='false';$('bpts').ariaPressed=$('blay').ariaPressed=$('brec').ariaPressed='false';undoUi();draw()}
 function close(){sel=null;$('info').hidden=true;draw()}
 const calmDel=arm($('del'),()=>sel?.id);$('info').querySelector('.x').onclick=close;
 $('save').onsubmit=e=>{e.preventDefault();const k=base.find(q=>q.id===sel?.id);if(k){const n=$('pname').value.trim();$('pname').blur();if(n){k.name=n;if(!rename(k.id,n)){$('iname').textContent='Le téléphone refuse d’enregistrer';return}}close();return}const p=mine.find(q=>q.id===sel?.id);if(!p)return;p.name=$('pname').value.trim()||p.name;p.sent=0;keep();push(p);$('pname').blur();close()};
 function add(lat,lon){const p={id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:'Spot '+(mine.length+1),lat,lon,at:Date.now()};mine.push(p);if(!lay.pts)$('lpts').click();if(!keep())$('sync').textContent='Ce téléphone refuse de garder les points.';push(p);open({...p});$('pname').select()}
-const panel=n=>{for(const[q,b]of[['list','bpts'],['lays','blay'],['runs','brec']]){const o=q===n&&$(q).hidden;$(q).hidden=!o;$(b).ariaPressed=String(o)}if(sel){sel=null;draw()}$('info').hidden=true;undoUi()};
+const panel=n=>{for(const[q,b]of[['list','bpts'],['lays','blay'],['runs','brec'],['av','bav']]){const o=q===n&&$(q).hidden;$(q).hidden=!o;$(b).ariaPressed=String(o)}if(sel){sel=null;draw()}$('info').hidden=true;undoUi()};
 $('bpts').onclick=()=>panel('list');$('blay').onclick=()=>{panel('lays');if(solo&&!$('lays').hidden)space()};$('lays').querySelector('.x').onclick=()=>panel('lays');
 $('list').querySelector('.x').onclick=()=>panel('list');
 
@@ -370,6 +370,42 @@ async function space(){try{let map=0,ph=0,rest=0;for(const n of await caches.key
     for(const f of await px('readonly',o=>o.getAll()))ph+=f.data.byteLength;rest+=JSON.stringify(await tx('readonly',o=>o.getAll())).length;for(const k of Object.keys(localStorage))if(k.startsWith('jm-'))rest+=2*localStorage[k].length;
     const mo=v=>v<1e5?'moins de 0,1 Mo':v<1e9?n1(v/1e6)+' Mo':n1(v/1e9)+' Go';$('lsize').textContent=`Espace utilisé : ${mo(map+ph+rest)}. Carte ${mo(map)}, photos ${ph?mo(ph):'aucune'}, points et runs ${mo(rest)}.`;$('lsize').hidden=false}catch{$('lsize').hidden=true}}
 
+// ---------- bulletin d'avalanche (Avalanche Canada) ----------
+// On demande la région du centre de la carte, jamais la position du téléphone. Le dernier bulletin est gardé pour la montagne, avec sa date de fin bien visible.
+const AV='https://api.avalanche.ca/forecasts/',DGR={low:['#52ba4a'],moderate:['#fff300'],considerable:['#f7941e'],high:['#ed1c24','#fff'],extreme:['#231f20','#fff']},ELV=['alp','tln','btl'],
+  ASP=['n','ne','e','se','s','sw','w','nw'],ASPF={n:'N',ne:'NE',e:'E',se:'SE',s:'S',sw:'SO',w:'O',nw:'NO'},LIK={unlikely:'improbable',possible:'possible',likely:'probable',verylikely:'très probable',almostcertain:'presque certain'};
+let avd=store.get('jm-av',null),avLang='fr',avTry=0,avBusy=false,avErr='';
+const okAv=d=>d?.report&&isFinite(Date.parse(d.report.validUntil))&&isFinite(Date.parse(d.report.dateIssued))&&Array.isArray(d.report.dangerRatings);
+// on garde le texte et les cotes, pas les images
+const slim=d=>({url:d.url,owner:d.owner?.display,notes:(d.notifications??[]).map(n=>({type:n.type,content:n.content})),report:{...d.report,problems:(d.report.problems??[]).map(({factors,...q})=>q)}});
+async function getAv(){const old=!avd||Date.now()>Date.parse(avd.fr.report.validUntil);if(avBusy||Date.now()-avTry<(old?30e3:6e5))return;avBusy=true;avTry=Date.now();drawAv();
+  try{const one=async l=>{const r=await fetch(`${AV}${l}/products/point?lat=51.028&long=-118.345`,{signal:AbortSignal.timeout?.(15000),credentials:'omit',referrerPolicy:'no-referrer'});if(!r.ok)throw 0;const d=await r.json();if(!okAv(d))throw 0;return slim(d)};const[fr,en]=await Promise.all([one('fr'),one('en')]);avd={fr,en,at:Date.now()};avErr=store.set('jm-av',avd)?'':'Pas assez de place pour garder ce bulletin hors ligne.'}
+  catch{avErr=navigator.onLine===false?'Pas de réseau.':'Je n’ai pas pu joindre Avalanche Canada.'}avBusy=false;drawAv()}
+const el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e},when=t=>new Date(t).toLocaleString('fr-CA',{weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit'});
+const link=(t,u)=>{const a=el('a',t);a.href=u;a.target='_blank';a.rel='noopener noreferrer';return a};
+// le texte reçu est reconstruit balise par balise : rien d'autre que du texte et des liens https ne passe
+function rich(html,to){const go=(n,t)=>{for(const c of n.childNodes){if(c.nodeType===3){t.append(c.data);continue}if(c.nodeType!==1)continue;const g=c.tagName.toLowerCase();if(/^(script|style|iframe|svg|img)$/.test(g))continue;let e=t;if(/^(p|ul|ol|li|strong|em|b|i|br)$/.test(g)){e=document.createElement(g);t.append(e)}else if(g==='a'&&/^https:\/\//.test(c.getAttribute('href')??'')&&c.textContent.trim()){e=link('',c.getAttribute('href'));t.append(e)}go(c,e)}};go(new DOMParser().parseFromString(String(html??''),'text/html').body,to);for(const q of to.querySelectorAll('p,li'))if(!q.textContent.trim())q.remove();return to}
+function drawAv(){const o=$('avb');o.textContent='';$('avmsg').textContent=avBusy?'Je cherche le bulletin du jour…':avErr;if(!avd){if(!avBusy)o.append(el('p','Aucun bulletin gardé sur ce téléphone. Ouvre cet onglet avec du réseau avant de partir.','avx'));return}
+  const d=avd[avLang],r=d.report,end=Date.parse(r.validUntil),dead=Date.now()>end;
+  if(dead){const x=el('p',null,'avx');x.append(el('b','Bulletin expiré'),` depuis ${when(end)}. Les conditions ont pu changer. Ne t’y fie pas pour décider : va chercher le nouveau avec du réseau.`);o.append(x)}
+  for(const n of d.notes){const x=rich(n.content,el('p',null,'avx'));if(n.type==='spaw'){x.textContent='';x.append(el('b','Avertissement spécial d’avalanche en vigueur. '),link('Lire l’avertissement','https://avalanche.ca/spaw'))}if(x.textContent.trim())o.append(x)}
+  o.append(el('p',`Publié ${when(r.dateIssued)}. Valide jusqu’à ${when(end)}.`,'sm'));
+  const g=el('button',avLang==='fr'?'Lire en anglais':'Lire en français','alt');g.style.width='100%';g.onclick=()=>{avLang=avLang==='fr'?'en':'fr';drawAv()};o.append(g);if(avLang==='fr')o.append(el('p','Certaines phrases en français sont mal traduites. Pour décider, compare avec l’anglais.','sm'));
+  if(r.dangerRatings.length){const t=el('table'),hd=el('tr');hd.append(el('th',''));for(const k of r.dangerRatings)hd.append(el('th',k.date?.display));t.append(hd);
+    for(const e of ELV){const w=el('tr'),q=r.dangerRatings.map(k=>k.ratings?.[e]);w.append(el('th',q.find(Boolean)?.display??e));for(const k of q){const v=k?.rating?.value,c=DGR[v],td=el('td'),[,nb,wd]=/^(\d)\s*-\s*(.+)$/.exec(k?.rating?.display??'')??[];if(nb)td.append(el('b',nb),wd);else td.textContent=k?.rating?.display??'Aucune cote';td.style.background=c?.[0]??'#dde7ee';if(c?.[1])td.style.color=c[1];w.append(td)}t.append(w)}if(dead)t.style.opacity=.45;o.append(t)}
+  else o.append(el('p','Ce bulletin ne donne pas de cote de danger. Lis le texte ci-dessous.','avx'));
+  for(const m of[r.message,r.highlights])if(m)o.append(rich(m,el('div',null,'avt')));
+  if(r.problems.length)o.append(el('h3','Problèmes d’avalanche'));
+  for(const q of r.problems){const b=el('div',null,'avp'),D=q.data??{},ae=D.aspectElevations??[];b.append(el('b',q.type?.display));const by=ELV.map(e=>[e,ASP.filter(a=>ae.includes(a+'_'+e))]).filter(v=>v[1].length),nm=e=>D.elevations?.find(v=>v.value===e)?.display??({alp:'Alpin',tln:'Limite forestière',btl:'Sous la limite forestière'})[e],tx=a=>a.length===8?'toutes les orientations':a.map(v=>ASPF[v]).join(', ');
+    for(const[e,a]of by){const n=nm(e);b.append(el('small',n[0].toUpperCase()+n.slice(1)+' : '+tx(a)))}
+    const L=(D.likelihood?.value??'').split('_').filter(v=>LIK[v]).map(v=>LIK[v]),z=D.expectedSize;if(L.length)b.append(el('small','Déclenchement : '+L.reverse().join(' à ')));if(z?.min)b.append(el('small',`Taille : ${n1(+z.min)} à ${n1(+z.max)} sur 5`));b.append(rich(q.comment,el('div',null,'avt')));o.append(b)}
+  const adv=r.terrainAndTravelAdvice??[];if(adv.length){o.append(el('h3','Conseils sur le terrain'));const u=el('ul',null,'avt');for(const a of adv)rich(a,u.appendChild(el('li')));o.append(u)}
+  for(const q of r.summaries??[]){const b=el('details');b.append(el('summary',q.type?.display),rich(q.content,el('div',null,'avt')));o.append(b)}
+  if(r.confidence?.rating?.display){const b=el('p','Confiance : '+r.confidence.rating.display+'. '+(r.confidence.statements??[]).join(' '),'sm');o.append(b)}
+  const c=el('p',null,'sm');c.append('Source : ',link(d.owner||r.forecaster||'Avalanche Canada','https://avalanche.ca'),'. ',link('Voir le bulletin original',/^https:\/\/(www\.)?avalanche\.ca\//.test(d.url)?d.url:'https://avalanche.ca'),`. Région : ${r.title}. Pris le ${when(avd.at)}.`);
+  o.append(c,el('p','Ce bulletin couvre toute la région. Il ne dit pas si une pente précise est sécuritaire.'+'','sm'));}
+if(solo){$('bav').hidden=false;$('bav').onclick=()=>{panel('av');if(!$('av').hidden){drawAv();getAv()}};$('av').querySelector('.x').onclick=()=>panel('av');addEventListener('online',()=>getAv());document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(!$('av').hidden)drawAv();getAv()}});setTimeout(getAv,3000)}
+
 // ---------- hors ligne ----------
 if(solo){const o=$('off'),pill=$('offb'),saw=m=>{o.hidden=false;o.textContent=m;pill.hidden=!m};let hush=0;
   const show=(m,k=0)=>{clearTimeout(hush);saw(m);$('offt').textContent=m;if(k)hush=setTimeout(()=>pill.hidden=true,k)};$('offx').onclick=()=>pill.hidden=true;
@@ -378,7 +414,7 @@ if(solo){const o=$('off'),pill=$('offb'),saw=m=>{o.hidden=false;o.textContent=m;
   const left=async()=>{const L=await(await fetch('fichiers.json')).json(),c=await caches.open(L.v),m=[];for(const f of L.f)if(!await c.match(f,opt))m.push(f);return{L,c,m}};
   let told=0;const watchSw=()=>{let asked=0;navigator.serviceWorker.addEventListener('controllerchange',()=>asked&&location.reload())
     // une mise à jour attend que l'app soit bien ouverte et que rien ne soit en cours ; sinon elle s'installe à la prochaine ouverture
-    ;return r=>{const go=w=>{if(w&&navigator.serviceWorker.controller&&!sel&&!rec&&$('runs').hidden&&$('list').hidden&&performance.now()<25000){asked=1;w.postMessage('go')}};go(r.waiting);const f=()=>{const w=r.installing;w?.addEventListener('statechange',()=>w.state==='installed'&&go(w))};f();r.addEventListener('updatefound',f)}},swap=watchSw();
+    ;return r=>{const go=w=>{if(w&&navigator.serviceWorker.controller&&!sel&&!rec&&$('runs').hidden&&$('list').hidden&&$('av').hidden&&performance.now()<25000){asked=1;w.postMessage('go')}};go(r.waiting);const f=()=>{const w=r.installing;w?.addEventListener('statechange',()=>w.state==='installed'&&go(w))};f();r.addEventListener('updatefound',f)}},swap=watchSw();
   const keepOff=async()=>{const reg=()=>navigator.serviceWorker.register('sw.js').catch(()=>navigator.serviceWorker.getRegistration());let r=await reg();
     for(let n=0,bad=0;n<400;n++){const{L,c,m}=await left();
       if(!m.length&&r?.active){const k=await navigator.storage?.persist?.().catch(()=>false);const T='Prête hors ligne : la carte est sur ce téléphone.';if(home||k)show(T,told?8000:1);else show(T+' Ajoute-la à l’écran d’accueil, puis ouvre-la une fois de là avec du réseau.',15000);if(!told)pill.hidden=home;swap(r);return}
