@@ -438,6 +438,12 @@ if(solo){const o=$('off'),pill=$('offb'),saw=m=>{o.hidden=false;o.textContent=m;
 let lieux=[];
 fetch('noms.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(L=>{lieux=L.map(([n,la,lo,t,al,p])=>{const[x,z]=toXZ(la,lo),el=document.createElement('div');el.className='nm '+t;el.append(document.createElement('b'));el.firstChild.textContent=n;if(al){const s=document.createElement('small');s.textContent=al.toLocaleString('fr-CA')+' m';el.append(s)}
   $('noms').append(el);const o={el,p,v:new T.Vector3(x,hAt(x,z)+15,z),on:false,w:0,h:0};return o});document.fonts?.ready.then(()=>{for(const o of lieux)o.w=0;dirty=true});dirty=true}).catch(()=>$('lnoms').hidden=true);
+// couleur au choix, avec un contour pâle si elle est foncée pour rester lisible
+const paintNoms=()=>{for(const t of['m','v']){const c=cols['n:'+t]??'#ffffff',[r,g,b]=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),st=$('noms').style;st.setProperty('--'+t,c);st.setProperty('--'+t+'h',r*.3+g*.59+b*.11<115?'#ffffff':'#0b1c2b')}};paintNoms();
+for(const t of['m','v'])swatch($('nc'+t),cols['n:'+t]??'#ffffff',c=>{if(!recol('n:'+t,c)){$('lmsg').textContent='Le téléphone refuse d’enregistrer la couleur.';return false}paintNoms()});
+const TL=[['Petit',.8],['Normal',1],['Gros',1.35],['Énorme',1.75]],sizeNoms=k=>{$('noms').style.setProperty('--z',TL[k][1]);[...$('ncz').children].forEach((b,i)=>b.ariaPressed=String(i===k));for(const o of lieux)o.w=0;dirty=true};
+TL.forEach(([n],k)=>{const b=document.createElement('button');b.type='button';b.textContent=n;b.onclick=()=>{if(!store.set('jm-nsz',k))$('lmsg').textContent='Le téléphone refuse d’enregistrer la grosseur.';sizeNoms(k)};$('ncz').append(b)});{const k=store.get('jm-nsz',1);sizeNoms(TL[k]?k:1)}
+$('bnc').onclick=()=>{const o=$('ncs').hidden;$('ncs').hidden=!o;$('bnc').ariaExpanded=String(o);if(o)$('ncs').scrollIntoView({block:'nearest'})};
 function drawNoms(){const W=innerWidth,Q=innerHeight,ok=[[0,0,W,66],[W-70,0,W,190]],on=!!lay.noms;$('noms').hidden=!on;if(!on)return;
   for(const o of lieux){v.copy(o.v).project(cam);const d=cam.position.distanceTo(o.v);o.x=(v.x+1)/2*W;o.y=(1-v.y)/2*Q;o.ok=v.z<1&&o.x>-20&&o.x<W+20&&o.y>20&&o.y<Q-60;if(o.ok){if(!o.w){o.w=o.el.offsetWidth;o.h=o.el.offsetHeight}o.s=o.p-d*(o.p>9e4?0:.09)+(o.on?250:0)}}
   let n=0;for(const o of lieux.filter(o=>o.ok).sort((a,b)=>b.s-a.s)){const b=[o.x-o.w/2-5,o.y-o.h-3,o.x+o.w/2+5,o.y+3];let k=n<16&&b[0]>0&&b[2]<W&&!ok.some(q=>b[0]<q[2]&&b[2]>q[0]&&b[1]<q[3]&&b[3]>q[1])&&!hidden(o.v);if(k){ok.push(b);n++}o.k=k}
