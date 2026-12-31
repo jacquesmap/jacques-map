@@ -438,7 +438,8 @@ const points=()=>{if(metPts)return metPts;metPts=[];for(let r=0;r<MR;r++)for(let
 async function getMet(){if(metBusy||met&&Date.now()-met.at<72e5||Date.now()-metTry<6e4)return;metBusy=true;metTry=Date.now();drawMet();
   try{const P=points(),ask=async(w,v)=>{const f=(i,n)=>P.map(p=>n==null?p[w][i]:p[w][i].toFixed(n)).join(),r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${f(0,3)}&longitude=${f(1,3)}&elevation=${f(2)}&hourly=${v}&forecast_days=5&timezone=America%2FVancouver&timeformat=unixtime`,{signal:AbortSignal.timeout?.(25000),credentials:'omit',referrerPolicy:'no-referrer'});
       if(r.status===429)throw 429;if(!r.ok)throw 0;const d=await r.json();if(!Array.isArray(d)||d.length!==P.length)throw 0;return d};
-    const[A,B]=await Promise.all([ask(0,'temperature_2m,snowfall,rain,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,freezing_level_height'),ask(1,'temperature_2m')]);
+    const re=async(w,v)=>{for(let n=0;;n++)try{return await ask(w,v)}catch(e){if(n>2||navigator.onLine===false)throw e;await new Promise(k=>setTimeout(k,2500*(n+1)))}};
+    const[A,B]=await Promise.all([re(0,'temperature_2m,snowfall,rain,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,freezing_level_height'),re(1,'temperature_2m')]);
     const off=A[0].utc_offset_seconds,Q=t=>Math.floor((t+off)/21600),k0=Q(A[0].hourly.time[0]),num=v=>typeof v==='number'&&isFinite(v);let vu=0;
     const z=A.map((a,i)=>{const H=a.hourly,b=B[i].hourly,p=[];const g=k=>p[k]??={t:[],b:[],c:[],f:[],n:0,r:0,v:0,g:0,d:0};
       H.time.forEach((t,h)=>{const q=g(Q(t)-k0),y=Q(t-3600)-k0;if(num(H.temperature_2m[h])){q.t.push(H.temperature_2m[h]);vu++}if(num(b.temperature_2m[h]))q.b.push(b.temperature_2m[h]);if(num(H.weather_code[h]))q.c.push(H.weather_code[h]);if(num(H.freezing_level_height[h]))q.f.push(H.freezing_level_height[h]);
