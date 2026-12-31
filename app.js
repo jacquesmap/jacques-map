@@ -167,12 +167,12 @@ function remove(id){const it=all().find(p=>p.id===id);if(!it)return;trash(it.k?{
 function open(p){sel=p;const[x,z]=toXZ(p.lat,p.lon),t=terrain(x,z);
   $('iname').textContent=p.name||'Cet endroit';$('icoord').textContent=p.lat.toFixed(5)+', '+p.lon.toFixed(5);
   $('ialt').textContent=Math.round(t.alt).toLocaleString('fr-CA')+' m';$('isl').textContent=Math.round(t.slope)+'°';$('ias').textContent=t.dir;
-  $('save').hidden=!p.id;$('hint').hidden=!!p.id;$('delrow').hidden=!p.id;calmShare();calmDel();$('pmsg').textContent='';$('pshots').textContent='';$('pshots').hidden=true;gallery();$('pcol').hidden=!p.id;if(p.id)swatch($('pcol'),cols[p.id]??(p.k?'#e2362b':'#ffffff'),c=>{if(!recol(p.id,c)){$('iname').textContent='Le téléphone refuse d’enregistrer';return false}draw()});$('pname').value=p.name||'';$('info').hidden=false;$('list').hidden=$('lays').hidden=$('runs').hidden=$('av').hidden=true;$('bav').ariaPressed='false';$('bpts').ariaPressed=$('blay').ariaPressed=$('brec').ariaPressed='false';undoUi();draw()}
+  $('save').hidden=!p.id;$('hint').hidden=!!p.id;$('delrow').hidden=!p.id;calmShare();calmDel();$('pmsg').textContent='';$('pshots').textContent='';$('pshots').hidden=true;gallery();$('pcol').hidden=!p.id;if(p.id)swatch($('pcol'),cols[p.id]??(p.k?'#e2362b':'#ffffff'),c=>{if(!recol(p.id,c)){$('iname').textContent='Le téléphone refuse d’enregistrer';return false}draw()});$('pname').value=p.name||'';$('info').hidden=false;$('list').hidden=$('lays').hidden=$('runs').hidden=$('av').hidden=$('met').hidden=true;$('bav').ariaPressed=$('bmet').ariaPressed='false';$('bpts').ariaPressed=$('blay').ariaPressed=$('brec').ariaPressed='false';undoUi();draw()}
 function close(){sel=null;$('info').hidden=true;draw()}
 const calmDel=arm($('del'),()=>sel?.id);$('info').querySelector('.x').onclick=close;
 $('save').onsubmit=e=>{e.preventDefault();const k=base.find(q=>q.id===sel?.id);if(k){const n=$('pname').value.trim();$('pname').blur();if(n){k.name=n;if(!rename(k.id,n)){$('iname').textContent='Le téléphone refuse d’enregistrer';return}}close();return}const p=mine.find(q=>q.id===sel?.id);if(!p)return;p.name=$('pname').value.trim()||p.name;p.sent=0;keep();push(p);$('pname').blur();close()};
 function add(lat,lon){const p={id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:'Spot '+(mine.length+1),lat,lon,at:Date.now()};mine.push(p);if(!lay.pts)$('lpts').click();if(!keep())$('sync').textContent='Ce téléphone refuse de garder les points.';push(p);open({...p});$('pname').select()}
-const panel=n=>{for(const[q,b]of[['list','bpts'],['lays','blay'],['runs','brec'],['av','bav']]){const o=q===n&&$(q).hidden;$(q).hidden=!o;$(b).ariaPressed=String(o)}if(sel){sel=null;draw()}$('info').hidden=true;undoUi()};
+const panel=n=>{for(const[q,b]of[['list','bpts'],['lays','blay'],['runs','brec'],['av','bav'],['met','bmet']]){const o=q===n&&$(q).hidden;$(q).hidden=!o;$(b).ariaPressed=String(o)}if(sel){sel=null;draw()}$('info').hidden=true;undoUi();dirty=true};
 $('bpts').onclick=()=>panel('list');$('blay').onclick=()=>{panel('lays');if(solo&&!$('lays').hidden)space()};$('lays').querySelector('.x').onclick=()=>panel('lays');
 $('list').querySelector('.x').onclick=()=>panel('list');
 
@@ -381,23 +381,36 @@ async function space(){try{let map=0,ph=0,rest=0;for(const n of await caches.key
     const mo=v=>v<1e5?'moins de 0,1 Mo':v<1e9?n1(v/1e6)+' Mo':n1(v/1e9)+' Go';$('lsize').textContent=`Espace utilisé : ${mo(map+ph+rest)}. Carte ${mo(map)}, photos ${ph?mo(ph):'aucune'}, points et runs ${mo(rest)}.`;$('lsize').hidden=false}catch{$('lsize').hidden=true}}
 
 // ---------- bulletin d'avalanche (Avalanche Canada) ----------
-// On demande la région du centre de la carte, jamais la position du téléphone. Le dernier bulletin est gardé pour la montagne, avec sa date de fin bien visible.
+// On demande toutes les régions qui touchent la carte, par des points fixes, jamais la position du téléphone. Le bulletin affiché est celui de l'endroit au centre de l'écran. Le dernier bulletin est gardé pour la montagne, avec sa date de fin bien visible.
 const AV='https://api.avalanche.ca/forecasts/',DGR={low:['#52ba4a'],moderate:['#fff300'],considerable:['#f7941e'],high:['#ed1c24','#fff'],extreme:['#231f20','#fff']},ELV=['alp','tln','btl'],
   ASP=['n','ne','e','se','s','sw','w','nw'],ASPF={n:'N',ne:'NE',e:'E',se:'SE',s:'S',sw:'SO',w:'O',nw:'NO'},LIK={unlikely:'improbable',possible:'possible',likely:'probable',verylikely:'très probable',almostcertain:'presque certain'},LIKE={unlikely:'unlikely',possible:'possible',likely:'likely',verylikely:'very likely',almostcertain:'almost certain'};
 const AVT={fr:{prob:'Problèmes d’avalanche',adv:'Conseils sur le terrain',all:'toutes les orientations',trig:'Déclenchement : ',size:'Taille : ',to:' à ',of:' sur 5',conf:'Confiance : ',none:'Aucune cote',sep:' : '},en:{prob:'Avalanche problems',adv:'Terrain and travel advice',all:'all aspects',trig:'Likelihood: ',size:'Size: ',to:' to ',of:' of 5',conf:'Confidence: ',none:'No rating',sep:': '}};
-let avd=store.get('jm-av',null),avLang='en',avTry=0,avBusy=false,avErr='';
+let avd=store.get('jm-av2',null);{const o=store.get('jm-av',null);if(!avd&&o?.fr&&o.en)avd={at:o.at,z:[{g:null,fr:o.fr,en:o.en}]}}
+// g : contours de la région [polygone[anneau[lon,lat]]] ; null = vieux bulletin gardé avant les zones
+const dans=(g,lo,la)=>g.some(P=>{let k=false;for(const A of P)for(let i=0,j=A.length-1;i<A.length;j=i++){const[a,b]=A[i],[c,d]=A[j];if((b>la)!==(d>la)&&lo<(c-a)*(la-b)/(d-b)+a)k=!k}return k});
+const avIci=()=>{if(!avd)return-1;const[la,lo]=toLL(C.target.x,C.target.z);return avd.z.findIndex(z=>!z.g||dans(z.g,lo,la))};
+let avLang='en',avTry=0,avBusy=false,avErr='';
 const okAv=d=>d?.report&&isFinite(Date.parse(d.report.validUntil))&&isFinite(Date.parse(d.report.dateIssued))&&Array.isArray(d.report.dangerRatings);
 // on garde le texte et les cotes, pas les images
 const slim=d=>({url:d.url,owner:d.owner?.display,notes:(d.notifications??[]).map(n=>({type:n.type,content:n.content})),report:{...d.report,problems:(d.report.problems??[]).map(({factors,...q})=>q)}});
-async function getAv(){const old=!avd||Date.now()>Date.parse(avd.fr.report.validUntil);if(avBusy||Date.now()-avTry<(old?30e3:6e5))return;avBusy=true;avTry=Date.now();drawAv();
-  try{const one=async l=>{const r=await fetch(`${AV}${l}/products/point?lat=51.028&long=-118.345`,{signal:AbortSignal.timeout?.(15000),credentials:'omit',referrerPolicy:'no-referrer'});if(!r.ok)throw 0;const d=await r.json();if(!okAv(d))throw 0;return slim(d)};const[fr,en]=await Promise.all([one('fr'),one('en')]);avd={fr,en,at:Date.now()};avErr=store.set('jm-av',avd)?'':'Pas assez de place pour garder ce bulletin hors ligne.'}
+async function getAv(){const old=!avd||!avd.z[0].g||avd.z.some(z=>Date.now()>Date.parse(z.fr.report.validUntil));if(avBusy||Date.now()-avTry<(old?30e3:6e5))return;avBusy=true;avTry=Date.now();drawAv();
+  try{const get=async u=>{const r=await fetch(AV+u,{signal:AbortSignal.timeout?.(20000),credentials:'omit',referrerPolicy:'no-referrer'});if(!r.ok)throw 0;return r.json()};
+    const F=(await get('en/areas')).features.map(f=>({id:f.id??f.properties?.id,g:(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).map(P=>P.map(A=>A.map(q=>[+(+q[0]).toFixed(4),+(+q[1]).toFixed(4)]))),n:[]}));
+    for(let x=X0+1000;x<X1;x+=2500)for(let z=Z0+1000;z<Z1;z+=2500){const[la,lo]=toLL(x,z);for(const f of F)if(dans(f.g,lo,la)){f.n.push([la,lo]);break}}
+    const L=F.filter(f=>f.n.length);if(!L.length)throw 0;
+    const z=await Promise.all(L.map(async f=>{const m=[0,1].map(i=>f.n.reduce((a,q)=>a+q[i],0)/f.n.length),q=f.n.reduce((a,b)=>Math.hypot(b[0]-m[0],b[1]-m[1])<Math.hypot(a[0]-m[0],a[1]-m[1])?b:a);
+      const one=async l=>{const d=await get(`${l}/products/point?lat=${q[0].toFixed(3)}&long=${q[1].toFixed(3)}`);if(!okAv(d))throw 0;return slim(d)};const[fr,en]=await Promise.all([one('fr'),one('en')]);return{g:f.g,fr,en}}));
+    avd={at:Date.now(),z};if(store.set('jm-av2',avd)){avErr='';try{localStorage.removeItem('jm-av')}catch{}}else avErr='Pas assez de place pour garder ce bulletin hors ligne.'}
   catch{avErr=navigator.onLine===false?'Pas de réseau.':'Je n’ai pas pu joindre Avalanche Canada.'}avBusy=false;drawAv()}
 const el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e},when=t=>new Date(t).toLocaleString('fr-CA',{weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit'});
 const link=(t,u)=>{const a=el('a',t);a.href=u;a.target='_blank';a.rel='noopener noreferrer';return a};
 // le texte reçu est reconstruit balise par balise : rien d'autre que du texte et des liens https ne passe
 function rich(html,to){const go=(n,t)=>{for(const c of n.childNodes){if(c.nodeType===3){t.append(c.data);continue}if(c.nodeType!==1)continue;const g=c.tagName.toLowerCase();if(/^(script|style|iframe|svg|img)$/.test(g))continue;let e=t;if(/^(p|ul|ol|li|strong|em|b|i|br)$/.test(g)){e=document.createElement(g);t.append(e)}else if(g==='a'&&/^https:\/\//.test(c.getAttribute('href')??'')&&c.textContent.trim()){e=link('',c.getAttribute('href'));t.append(e)}go(c,e)}};go(new DOMParser().parseFromString(String(html??''),'text/html').body,to);for(const q of to.querySelectorAll('p,li'))if(!q.textContent.trim())q.remove();return to}
+let avVu=-1;
 function drawAv(){const o=$('avb');o.textContent='';$('avmsg').textContent=avBusy?'Je cherche le bulletin du jour…':avErr;if(!avd){if(!avBusy)o.append(el('p','Aucun bulletin gardé sur ce téléphone. Ouvre cet onglet avec du réseau avant de partir.','avx'));return}
-  const d=avd[avLang],r=d.report,X=AVT[avLang],fr=avLang==='fr',end=Date.parse(r.validUntil),dead=Date.now()>end;
+  const k=avVu=avIci();if(k<0){o.append(el('p','Aucun bulletin d’avalanche ne couvre l’endroit sous le repère rouge. Déplace la carte.','avx'));return}
+  if(avd.z.length>1)o.append(el('p','Bulletin au repère rouge'+(prov()?', '+prov():'')+'. Déplace la carte pour voir une autre zone.','sm'));
+  const d=avd.z[k][avLang],r=d.report,X=AVT[avLang],fr=avLang==='fr',end=Date.parse(r.validUntil),dead=Date.now()>end;
   if(dead){const x=el('p',null,'avx');x.append(el('b','Bulletin expiré'),` depuis ${when(end)}. Les conditions ont pu changer. Ne t’y fie pas pour décider : va chercher le nouveau avec du réseau.`);o.append(x)}
   for(const n of d.notes){const x=rich(n.content,el('p',null,'avx'));if(n.type==='spaw'){x.textContent='';x.append(el('b','Avertissement spécial d’avalanche en vigueur. '),link('Lire l’avertissement','https://avalanche.ca/spaw'))}if(x.textContent.trim())o.append(x)}
   const top=el('div',null,'avtop'),g=el('button',fr?'English':'Français','alt');g.onclick=()=>{avLang=fr?'en':'fr';drawAv()};top.append(el('p',`Publié ${when(r.dateIssued)}. Valide jusqu’à ${when(end)}.`,'sm'),g);o.append(top);if(fr)o.append(el('p','Traduction parfois inexacte. L’anglais est la version à suivre.','sm'));
@@ -415,6 +428,50 @@ function drawAv(){const o=$('avb');o.textContent='';$('avmsg').textContent=avBus
   const c=el('p',null,'sm');c.append('Source : ',link(d.owner||r.forecaster||'Avalanche Canada','https://avalanche.ca'),'. ',link('Voir le bulletin original',/^https:\/\/(www\.)?avalanche\.ca\//.test(d.url)?d.url:'https://avalanche.ca'),`. Région : ${r.title}. Pris le ${when(avd.at)}.`);
   o.append(c,el('p','Ce bulletin couvre toute la région. Il ne dit pas si une pente précise est sécuritaire.'+'','sm'));}
 if(solo){$('bav').hidden=false;$('bav').onclick=()=>{panel('av');if(!$('av').hidden){drawAv();getAv()}};$('av').querySelector('.x').onclick=()=>panel('av');addEventListener('online',()=>getAv());document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(!$('av').hidden)drawAv();getAv()}});setTimeout(getAv,3000)}
+
+// ---------- météo ---------- (Open-Meteo : un point haut et un point bas par carré de 9 km, tous pris d'avance pour marcher sans réseau)
+const prov=()=>{let b=null,m=8000;for(const o of lieux){const d=Math.hypot(o.v.x-C.target.x,o.v.z-C.target.z);if(d<m){m=d;b=o}}return b?'près de '+b.el.firstChild.textContent:''};
+const MC=Math.round((X1-X0)/9000),MR=Math.round((Z1-Z0)/9000);let met=store.get('jm-met',null),metTry=0,metBusy=false,metErr='',metVu=-1,metPts=null;
+const metIci=()=>cl(Math.floor((C.target.z-Z0)/9000),0,MR-1)*MC+cl(Math.floor((C.target.x-X0)/9000),0,MC-1);
+const points=()=>{if(metPts)return metPts;metPts=[];for(let r=0;r<MR;r++)for(let c=0;c<MC;c++){let hi=[-1],lo=[1e9];for(let j=r*300;j<=r*300+300;j+=5)for(let i=c*300;i<=c*300+300;i+=5){const y=hN(j,i);if(y>hi[0])hi=[y,i,j];if(y<lo[0])lo=[y,i,j]}
+  metPts.push([hi,lo].map(([y,i,j])=>[...toLL(X0+i*S,Z0+j*S),Math.round(y)]))}return metPts};
+async function getMet(){if(metBusy||met&&Date.now()-met.at<72e5||Date.now()-metTry<6e4)return;metBusy=true;metTry=Date.now();drawMet();
+  try{const P=points(),ask=async(w,v)=>{const f=(i,n)=>P.map(p=>n==null?p[w][i]:p[w][i].toFixed(n)).join(),r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${f(0,3)}&longitude=${f(1,3)}&elevation=${f(2)}&hourly=${v}&forecast_days=5&timezone=America%2FVancouver&timeformat=unixtime`,{signal:AbortSignal.timeout?.(25000),credentials:'omit',referrerPolicy:'no-referrer'});
+      if(r.status===429)throw 429;if(!r.ok)throw 0;const d=await r.json();if(!Array.isArray(d)||d.length!==P.length)throw 0;return d};
+    const[A,B]=await Promise.all([ask(0,'temperature_2m,snowfall,rain,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,freezing_level_height'),ask(1,'temperature_2m')]);
+    const off=A[0].utc_offset_seconds,Q=t=>Math.floor((t+off)/21600),k0=Q(A[0].hourly.time[0]),num=v=>typeof v==='number'&&isFinite(v);let vu=0;
+    const z=A.map((a,i)=>{const H=a.hourly,b=B[i].hourly,p=[];const g=k=>p[k]??={t:[],b:[],c:[],f:[],n:0,r:0,v:0,g:0,d:0};
+      H.time.forEach((t,h)=>{const q=g(Q(t)-k0),y=Q(t-3600)-k0;if(num(H.temperature_2m[h])){q.t.push(H.temperature_2m[h]);vu++}if(num(b.temperature_2m[h]))q.b.push(b.temperature_2m[h]);if(num(H.weather_code[h]))q.c.push(H.weather_code[h]);if(num(H.freezing_level_height[h]))q.f.push(H.freezing_level_height[h]);
+        if(y>=0){g(y).n+=+H.snowfall[h]||0;g(y).r+=+H.rain[h]||0}if(H.wind_speed_10m[h]>q.v){q.v=H.wind_speed_10m[h];q.d=H.wind_direction_10m[h]}if(H.wind_gusts_10m[h]>q.g)q.g=H.wind_gusts_10m[h]});
+      const mm=l=>l.length?[Math.round(Math.min(...l)),Math.round(Math.max(...l))]:[null,null];
+      return p.map(q=>[...mm(q.t),...mm(q.b),+q.n.toFixed(1),+q.r.toFixed(1),Math.round(q.v),Math.round(q.g),Math.round(q.d),q.f.length?Math.round(q.f.reduce((a,b)=>a+b,0)/q.f.length/50)*50:null,ciel(q)])});
+    if(!vu)throw 0;met={at:Date.now(),off,k0,a:P.map(p=>[p[0][2],p[1][2]]),z};metErr=store.set('jm-met',met)?'':'Pas assez de place pour garder la météo hors ligne.'}
+  catch(e){metErr=e===429?'Le service météo est trop demandé en ce moment. Réessaie plus tard.':navigator.onLine===false?'Pas de réseau.':'Je n’ai pas pu joindre le service météo.'}metBusy=false;drawMet()}
+// 0 clair, 1 passages nuageux, 2 couvert, 3 brouillard, 4 neige, 5 pluie, 6 neige et pluie, 7 pluie verglaçante, 8 orage
+const ciel=q=>{const c=q.c,m=[...c].sort((a,b)=>a-b)[c.length>>1]??2;return c.some(v=>v>=95)?8:c.some(v=>[56,57,66,67].includes(v))?7:q.n>=.5&&q.r>=.5?6:q.n>=.5?4:q.r>=.5?5:m>=51?(q.n>q.r?4:5):m>=45?3:m===3?2:m===2?1:0};
+const CIEL=[['☀️','Clair'],['⛅','Passages nuageux'],['☁️','Couvert'],['🌫️','Brouillard'],['🌨️','Neige'],['🌧️','Pluie'],['🌨️','Neige et pluie'],['🧊','Pluie verglaçante'],['⛈️','Orage']],ROSE=['N','NE','E','SE','S','SO','O','NO'];
+const nc=v=>v<1?n1(v):String(Math.round(v)),dg=v=>v==null?'?':String(v).replace('-','−')+'°',iv=(a,b)=>a===b?dg(a):dg(a).slice(0,-1)+' à '+dg(b);
+function drawMet(){if($('met').hidden)return;const o=$('metb');o.textContent='';$('metmsg').textContent=metBusy?'Je cherche la météo…':metErr;
+  if(!met){if(!metBusy)o.append(el('p','Aucune météo gardée sur ce téléphone. Ouvre cet onglet avec du réseau avant de partir.','avx'));return}
+  const i=metVu=metIci(),Z=met.z[i],[hi,lo]=met.a[i],now=Math.floor((Date.now()/1000+met.off)/21600)-met.k0,age=(Date.now()-met.at)/36e5,n=prov();
+  o.append(el('p','Au repère rouge'+(n?', '+n:''),'metz'),el('p',`Déplace la carte pour voir une autre zone. En haut : ${hi.toLocaleString('fr-CA')} m. En bas : ${lo.toLocaleString('fr-CA')} m.`,'sm'));
+  if(now>=Z.length){o.append(el('p','Cette météo est trop vieille. Ouvre l’app avec du réseau pour en avoir une nouvelle.','avx'));return}
+  if(age>18)o.append(el('p',`Cette météo date de ${when(met.at)}. Elle a pu changer.`,'avx'));
+  for(let d=now>>2;d*4<Z.length;d++){const L=[0,1,2,3].map(k=>d*4+k>=now?Z[d*4+k]:null),K=L.filter(Boolean);if(!K.length)continue;
+    const day=new Date(((met.k0+d*4)*21600+43200)*1000).toLocaleDateString('fr-CA',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'}),sn=K.reduce((a,q)=>a+q[4],0),ra=K.reduce((a,q)=>a+q[5],0),F=K.map(q=>q[9]).filter(v=>v!=null),bs=K.flatMap(q=>[q[2],q[3]]).filter(v=>v!=null);
+    const b=el('div',null,'metd'),t=el('div',null,'metg');b.append(el('h3',day));
+    b.append(el('p',[sn>=.5?`Neige : ${nc(sn)} cm`:'Pas de neige',ra>=.5&&`Pluie : ${nc(ra)} mm`,F.length&&(Math.max(...F)<=lo?'Gel jusqu’en bas':`Gel au-dessus de ${Math.max(...F).toLocaleString('fr-CA')} m`),bs.length&&`En bas : ${iv(Math.min(...bs),Math.max(...bs))}`].filter(Boolean).join('. ')+'.','sm'));
+    L.forEach((q,k)=>{const c=el('div',null,'metc');c.append(el('small',['0 à 6 h','6 à 12 h','12 à 18 h','18 à 24 h'][k]));if(!q){c.style.opacity=.35;c.append(el('span','Passé','sm'));t.append(c);return}
+      const e=el('i',CIEL[q[10]][0]);e.setAttribute('role','img');e.setAttribute('aria-label',CIEL[q[10]][1]);c.append(e,el('b',iv(q[0],q[1])));if(q[4]>=.5)c.append(el('em',nc(q[4])+' cm'));if(q[5]>=.5)c.append(el('em',nc(q[5])+' mm'));c.append(el('span',`${ROSE[Math.round(q[8]/45)%8]} ${q[6]} km/h`),el('span',`raf. ${q[7]}`));t.append(c)});
+    b.append(t);o.append(b)}
+  const c=el('p',null,'sm');c.append('Températures, neige et vent calculés pour le point haut de la zone (carré de 9 km). Prévision automatique : ',link('Open-Meteo','https://open-meteo.com/'),' (CC BY 4.0). Prise le '+when(met.at)+'.');o.append(c)}
+if(solo){$('bmet').hidden=false;$('bmet').onclick=()=>{panel('met');drawMet();if(!$('met').hidden)getMet()};$('met').querySelector('.x').onclick=()=>panel('met');addEventListener('online',()=>getMet());document.addEventListener('visibilitychange',()=>{if(!document.hidden){drawMet();getMet()}});setTimeout(getMet,6000)}
+// les panneaux ouverts suivent l'endroit regardé
+// le panneau cache le bas de l'écran : on glisse la vue pour que l'endroit visé reste visible au-dessus, sous le repère rouge
+let glis=0,glisW=0;const viser=()=>{const p=!$('av').hidden?$('av'):!$('met').hidden?$('met'):null,W=innerWidth,Q=innerHeight,top=p?p.getBoundingClientRect().top:0,mid=p?Math.max(60,(66+top)/2):Q/2,want=Q/2-mid;
+  if(glis!==want||glisW!==W*1e4+Q){const d=want-glis;glis=calm||Math.abs(d)<1.5?want:glis+d*.25;glisW=W*1e4+Q;if(glis)cam.setViewOffset(W,Q,0,glis,W,Q);else cam.clearViewOffset();dirty=dirty||glis!==want}
+  $('vise').hidden=!p;if(p)$('vise').style.top=Q/2-glis+'px'};
+let vuT=0;const suivre=()=>{const n=performance.now();if(n-vuT<250){dirty=true;return}vuT=n;if(!$('av').hidden&&avd&&avIci()!==avVu)drawAv();if(!$('met').hidden&&met&&metIci()!==metVu)drawMet()};
 
 // ---------- hors ligne ----------
 if(solo){const o=$('off'),pill=$('offb'),saw=m=>{o.hidden=false;o.textContent=m;pill.hidden=!m};let hush=0;
@@ -444,7 +501,7 @@ for(const t of['m','v'])swatch($('nc'+t),cols['n:'+t]??'#ffffff',c=>{if(!recol('
 const TL=[['Petit',.8],['Normal',1],['Gros',1.35],['Énorme',1.75]],sizeNoms=k=>{$('noms').style.setProperty('--z',TL[k][1]);[...$('ncz').children].forEach((b,i)=>b.ariaPressed=String(i===k));for(const o of lieux)o.w=0;dirty=true};
 TL.forEach(([n],k)=>{const b=document.createElement('button');b.type='button';b.textContent=n;b.onclick=()=>{if(!store.set('jm-nsz',k))$('lmsg').textContent='Le téléphone refuse d’enregistrer la grosseur.';sizeNoms(k)};$('ncz').append(b)});{const k=store.get('jm-nsz',1);sizeNoms(TL[k]?k:1)}
 $('bnc').onclick=()=>{const o=$('ncs').hidden;$('ncs').hidden=!o;$('bnc').ariaExpanded=String(o);if(o)$('ncs').scrollIntoView({block:'nearest'})};
-function drawNoms(){const W=innerWidth,Q=innerHeight,ok=[[0,0,W,66],[W-70,0,W,190]],on=!!lay.noms;$('noms').hidden=!on;if(!on)return;
+function drawNoms(){const W=innerWidth,Q=innerHeight,ok=[[0,0,W,66],[W-70,0,W,248]],on=!!lay.noms;$('noms').hidden=!on;if(!on)return;
   for(const o of lieux){v.copy(o.v).project(cam);const d=cam.position.distanceTo(o.v);o.x=(v.x+1)/2*W;o.y=(1-v.y)/2*Q;o.ok=v.z<1&&o.x>-20&&o.x<W+20&&o.y>20&&o.y<Q-60;if(o.ok){if(!o.w){o.w=o.el.offsetWidth;o.h=o.el.offsetHeight}o.s=o.p-d*(o.p>9e4?0:.09)+(o.on?250:0)}}
   let n=0;for(const o of lieux.filter(o=>o.ok).sort((a,b)=>b.s-a.s)){const b=[o.x-o.w/2-5,o.y-o.h-3,o.x+o.w/2+5,o.y+3];let k=n<16&&b[0]>0&&b[2]<W&&!ok.some(q=>b[0]<q[2]&&b[2]>q[0]&&b[1]<q[3]&&b[3]>q[1])&&!hidden(o.v);if(k){ok.push(b);n++}o.k=k}
   for(const o of lieux){const k=o.ok&&o.k;if(k)o.el.style.transform=`translate(${o.x-o.w/2}px,${o.y-o.h}px)`;if(k!==o.on){o.on=k;o.el.style.opacity=k?1:0}}}
@@ -452,7 +509,7 @@ function drawNoms(){const W=innerWidth,Q=innerHeight,ok=[[0,0,W,66],[W-70,0,W,19
 const v=new T.Vector3();
 function frame(now){requestAnimationFrame(frame);if(!$('lock').hidden)return;
   if(flyTo){const k=Math.min(1,(now-flyTo.s)/flyTo.d),e=k<0?0:k*k*(3-2*k);cam.position.lerpVectors(flyTo.p0,flyTo.p,e);C.target.lerpVectors(flyTo.t0,flyTo.t,e);if(k===1)flyTo=null;dirty=true}
-  C.update();if(!dirty)return;dirty=false;
+  C.update();if(!dirty)return;dirty=false;viser();
   const t=C.target,x=cl(t.x,X0,X1),z=cl(t.z,Z0,Z1);cam.position.x+=x-t.x;cam.position.z+=z-t.z;t.x=x;t.z=z;
   if(!flyTo){const dy=(hAt(t.x,t.z)-t.y)*.2;if(Math.abs(dy)>.2){t.y+=dy;cam.position.y+=dy;dirty=true}}
   if(inside(cam.position.x,cam.position.z)){const m=hAt(cam.position.x,cam.position.z)+40;if(cam.position.y<m)cam.position.y=m}
@@ -460,7 +517,7 @@ function frame(now){requestAnimationFrame(frame);if(!$('lock').hidden)return;
   cam.lookAt(t);cam.updateMatrixWorld();lod();detail();
   R.render(scene,cam);
   for(const e of pins.values()){v.copy(e.v).project(cam);const off=v.z>1||Math.abs(v.x)>1.2||Math.abs(v.y)>1.2;e.el.style.display=off?'none':'';if(!off){e.el.style.transform=`translate(${(v.x+1)/2*innerWidth}px,${(1-v.y)/2*innerHeight}px) translate(-50%,-100%)`;e.el.style.opacity=hidden(e.v)?.35:1}}
-  drawNoms();drawMe();
+  drawNoms();drawMe();if(!$('av').hidden||!$('met').hidden)suivre();
   $('north').firstElementChild.style.transform=`rotate(${C.getAzimuthalAngle()}rad)`;
 }
 setOv(store.get('jm-ov',0));for(const k of['cont','ski','skidoo','pts','noms'])setLay(k,lay[k]);setBg(bg);const g0=store.get('jm-gpx',null);if(g0)track(g0);{const o=store.get('jm-gpx-old',null);if(o&&store.set('jm-undo',[{t:'gpx',o:o.o,g:o.n,n:o.n??'Trace GPX'},...undo])){undo=store.get('jm-undo',[]);store.set('jm-gpx-old',null)}}draw();
